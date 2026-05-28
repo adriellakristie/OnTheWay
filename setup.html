@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OnTheWay - Setup Instructions</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            line-height: 1.6;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: #333;
+        }
+        .container {
+            background: white;
+            padding: 40px;
+            border-radius: 15px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+        }
+        h1 {
+            color: #667eea;
+            margin-bottom: 10px;
+        }
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+        }
+        .step {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            border-left: 4px solid #667eea;
+        }
+        .step-number {
+            display: inline-block;
+            background: #667eea;
+            color: white;
+            width: 30px;
+            height: 30px;
+            border-radius: 50%;
+            text-align: center;
+            line-height: 30px;
+            font-weight: bold;
+            margin-right: 10px;
+        }
+        .step h3 {
+            margin: 0 0 10px 0;
+            color: #333;
+        }
+        .code-block {
+            background: #2d2d2d;
+            color: #f8f8f2;
+            padding: 15px;
+            border-radius: 5px;
+            overflow-x: auto;
+            font-family: 'Monaco', 'Courier New', monospace;
+            font-size: 14px;
+            margin: 10px 0;
+        }
+        .highlight {
+            background: #fff3cd;
+            padding: 2px 6px;
+            border-radius: 3px;
+            color: #856404;
+            font-family: monospace;
+        }
+        .btn {
+            display: inline-block;
+            background: #667eea;
+            color: white;
+            padding: 12px 30px;
+            border-radius: 5px;
+            text-decoration: none;
+            font-weight: 600;
+            margin-top: 20px;
+            transition: background 0.3s;
+        }
+        .btn:hover {
+            background: #5568d3;
+        }
+        .success {
+            background: #d4edda;
+            color: #155724;
+            padding: 15px;
+            border-radius: 5px;
+            border-left: 4px solid #28a745;
+            margin-top: 20px;
+        }
+        .warning {
+            background: #fff3cd;
+            color: #856404;
+            padding: 15px;
+            border-radius: 5px;
+            border-left: 4px solid #ffc107;
+            margin-top: 20px;
+        }
+        ul {
+            margin-left: 20px;
+        }
+        li {
+            margin-bottom: 10px;
+        }
+        a {
+            color: #667eea;
+            text-decoration: none;
+        }
+        a:hover {
+            text-decoration: underline;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎉 OnTheWay Setup Instructions</h1>
+        <p class="subtitle">Get your route-aware food finder up and running in 3 easy steps!</p>
+
+        <div class="step">
+            <h3><span class="step-number">1</span> Get Your Mapbox Token</h3>
+            <p>You need a free Mapbox access token to use the mapping features.</p>
+            <ol>
+                <li>Visit <a href="https://account.mapbox.com/access-tokens/" target="_blank">https://account.mapbox.com/access-tokens/</a></li>
+                <li>Sign up or log in (completely free!)</li>
+                <li>Copy your <strong>default public token</strong> (starts with <span class="highlight">pk.</span>)</li>
+            </ol>
+        </div>
+
+        <div class="step">
+            <h3><span class="step-number">2</span> Add Token to Config</h3>
+            <p>Open the file <span class="highlight">js/config.js</span> and replace the placeholder with your token:</p>
+            <div class="code-block">
+const CONFIG = {
+    MAPBOX_TOKEN: '<strong style="color: #50fa7b;">pk.your-actual-token-here</strong>',
+    // ...rest of config
+};
+            </div>
+            <p><small>💡 <strong>Tip:</strong> The file is located at <code>js/config.js</code> in your project folder</small></p>
+        </div>
+
+        <div class="step">
+            <h3><span class="step-number">3</span> Run the App</h3>
+            <p><strong>Option A: Quick Start</strong></p>
+            <p>Just open <span class="highlight">index.html</span> in your browser (double-click it)</p>
+            
+            <p style="margin-top: 20px;"><strong>Option B: With Local Server (Recommended)</strong></p>
+            <p>Run this command in your terminal:</p>
+            <div class="code-block">npm start</div>
+            <p>Then open <a href="http://localhost:8080" target="_blank">http://localhost:8080</a> in your browser</p>
+        </div>
+
+        <div class="warning">
+            <strong>⚠️ Important:</strong> Make sure to replace <code>YOUR_MAPBOX_ACCESS_TOKEN</code> in <code>js/config.js</code> or the map won't load!
+        </div>
+
+        <div class="success">
+            <strong>✅ Test Your Setup:</strong>
+            <p style="margin: 10px 0 0 0;">Try these example addresses:</p>
+            <ul style="margin: 5px 0 0 0;">
+                <li><strong>Start:</strong> 1 Market St, San Francisco, CA</li>
+                <li><strong>End:</strong> Golden Gate Park, San Francisco, CA</li>
+            </ul>
+        </div>
+
+        <div style="text-align: center; margin-top: 30px;">
+            <a href="index.html" class="btn">🚀 Launch OnTheWay</a>
+        </div>
+
+        <hr style="margin: 40px 0; border: none; border-top: 1px solid #eee;">
+
+        <h3>📚 Project Structure</h3>
+        <div class="code-block" style="font-size: 12px;">
+OnTheWay/
+├── index.html              # Main app page
+├── app.js                  # Main application logic
+├── css/
+│   └── styles.css         # All styles
+├── js/
+│   ├── config.js          # ⚠️ ADD YOUR TOKEN HERE
+│   ├── mapbox-api.js      # Mapbox API utilities
+│   ├── map-manager.js     # Map display logic
+│   └── ui-manager.js      # UI utilities
+└── README.md              # Full documentation
+        </div>
+
+        <h3>🔧 Troubleshooting</h3>
+        <ul>
+            <li><strong>Map not showing?</strong> Check that you added your Mapbox token in <code>js/config.js</code></li>
+            <li><strong>No food results?</strong> Try addresses in a major city with restaurants</li>
+            <li><strong>API errors?</strong> Verify your internet connection and token validity</li>
+        </ul>
+
+        <p style="text-align: center; color: #666; margin-top: 40px;">
+            Made with ❤️ for route optimization
+        </p>
+    </div>
+</body>
+</html>

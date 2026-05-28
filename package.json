@@ -1,0 +1,18 @@
+{
+  "name": "ontheway",
+  "version": "1.0.0",
+  "description": "A route-aware decision system that helps you find food options along your route",
+  "main": "app.js",
+  "scripts": {
+    "start": "npx http-server -p 8080 -o"
+  },
+  "keywords": [
+    "mapbox",
+    "routing",
+    "navigation",
+    "food",
+    "optimization"
+  ],
+  "author": "",
+  "license": "MIT"
+}

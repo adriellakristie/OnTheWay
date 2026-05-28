@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Route Test - OnTheWay</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+            background: #F5E6D3;
+        }
+        h1 { color: #2f6bb5; }
+        .test-section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #2f6bb5;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 10px 5px;
+        }
+        button:hover { background: #1e4a7a; }
+        .results {
+            margin-top: 20px;
+            font-family: monospace;
+            white-space: pre-wrap;
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 4px;
+            max-height: 600px;
+            overflow-y: auto;
+        }
+        .loading { color: #2f6bb5; font-weight: bold; }
+        .error { color: #ef4444; }
+        .success { color: #22c55e; }
+    </style>
+</head>
+<body>
+    <h1>🧪 OnTheWay Route Testing</h1>
+    
+    <div class="test-section">
+        <h2>Test NYC Route: 87 White Street → 245 West 19th Street</h2>
+        <p style="color: #666; margin-bottom: 15px;">
+            This tests the route you reported. Results should show Manhattan restaurants only (NOT Queens).
+        </p>
+        <button onclick="testNYCRoute()">🧪 Test NYC Route</button>
+        <button onclick="testCustomRoute()">🎯 Test Custom Route</button>
+        <button onclick="clearResults()">🗑️ Clear Results</button>
+        <div id="results" class="results">Click a button above to start testing...</div>
+    </div>
+
+    <script src="js/config.js"></script>
+    <script src="js/restaurant-sources.js"></script>
+    
+    <script>
+        const resultsDiv = document.getElementById('results');
+        
+        function clearResults() {
+            resultsDiv.innerHTML = 'Click a button above to start testing...';
+        }
+        
+        function log(message, type = 'info') {
+            const timestamp = new Date().toLocaleTimeString();
+            const prefix = type === 'error' ? '❌' : type === 'success' ? '✅' : '📝';
+            const className = type === 'error' ? 'error' : type === 'success' ? 'success' : '';
+            resultsDiv.innerHTML += `<span class="${className}">[${timestamp}] ${prefix} ${message}</span>\n`;
+            resultsDiv.scrollTop = resultsDiv.scrollHeight;
+        }
+        
+        async function geocode(address) {
+            const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(address)}.json?access_token=${CONFIG.MAPBOX_TOKEN}`;
+            const response = await fetch(url);
+            const data = await response.json();
+            
+            if (data.features && data.features.length > 0) {
+                const [lon, lat] = data.features[0].center;
+                return { lon, lat, name: data.features[0].place_name };
+            }
+            throw new Error('Geocoding failed');
+        }
+        
+        async function getRoute(start, end) {
+            const url = `https://api.mapbox.com/directions/v5/mapbox/driving/${start.lon},${start.lat};${end.lon},${end.lat}?geometries=geojson&access_token=${CONFIG.MAPBOX_TOKEN}`;
+            const response = await fetch(url);
+            const data = await response.json();
+            
+            if (data.routes && data.routes.length > 0) {
+                return data.routes[0];
+            }
+            throw new Error('Route not found');
+        }
+        
+        async function testNYCRoute() {
+            resultsDiv.innerHTML = '';
+            log('Starting NYC route test...', 'info');
+            
+            try {
+                // Geocode addresses
+                log('Geocoding: 87 White Street, New York, NY');
+                const start = await geocode('87 White Street, New York, NY');
+                log(`Start: ${start.name} (${start.lat.toFixed(6)}, ${start.lon.toFixed(6)})`, 'success');
+                
+                log('Geocoding: 245 West 19th Street, New York, NY');
+                const end = await geocode('245 West 19th Street, New York, NY');
+                log(`End: ${end.name} (${end.lat.toFixed(6)}, ${end.lon.toFixed(6)})`, 'success');
+                
+                // Get route
+                log('Calculating route...');
+                const route = await getRoute(start, end);
+                const durationMinutes = (route.duration / 60).toFixed(1);
+                const distanceKm = (route.distance / 1000).toFixed(2);
+                log(`Route: ${distanceKm} km, ${durationMinutes} minutes`, 'success');
+                
+                // Get search points along route
+                const coordinates = route.geometry.coordinates;
+                const searchPoints = [];
+                const segments = 4;
+                
+                for (let i = 0; i <= segments; i++) {
+                    const index = Math.floor((coordinates.length - 1) * (i / segments));
+                    const [lon, lat] = coordinates[index];
+                    searchPoints.push({ lon, lat, index: i });
+                }
+                
+                log(`\nSearching for restaurants at ${searchPoints.length} points along route...`);
+                
+                // Search at each point
+                let allRestaurants = [];
+                for (let i = 0; i < searchPoints.length; i++) {
+                    const point = searchPoints[i];
+                    log(`\n--- Search Point ${i + 1}/${searchPoints.length} (${point.lat.toFixed(6)}, ${point.lon.toFixed(6)}) ---`);
+                    
+                    const restaurants = await fetchOverpassRestaurants(
+                        point.lat,
+                        point.lon,
+                        CONFIG.SEARCH_RADIUS || 1500
+                    );
+                    
+                    log(`Found ${restaurants.length} restaurants at point ${i + 1}`);
+                    
+                    // Show first 3 from this point
+                    restaurants.slice(0, 3).forEach((r, idx) => {
+                        log(`  ${idx + 1}. ${r.name} - ${r.address || 'No address'} (${r.cuisine || r.amenity})`);
+                    });
+                    
+                    allRestaurants = allRestaurants.concat(restaurants);
+                }
+                
+                // Remove duplicates
+                const uniqueRestaurants = removeDuplicatesByProximity(allRestaurants, 50);
+                
+                log(`\n=== FINAL RESULTS ===`, 'success');
+                log(`Total found: ${allRestaurants.length} restaurants`);
+                log(`After deduplication: ${uniqueRestaurants.length} unique restaurants`);
+                
+                // Show top 10
+                log(`\nTop 10 restaurants:`);
+                uniqueRestaurants.slice(0, 10).forEach((r, idx) => {
+                    log(`${idx + 1}. ${r.name}`);
+                    log(`   📍 ${r.address || `${r.lat.toFixed(6)}, ${r.lon.toFixed(6)}`}`);
+                    log(`   🍽️  ${r.cuisine || r.amenity || 'unknown type'}`);
+                });
+                
+            } catch (error) {
+                log(`Error: ${error.message}`, 'error');
+                console.error(error);
+            }
+        }
+        
+        async function testCustomRoute() {
+            resultsDiv.innerHTML = '';
+            const start = prompt('Enter start address:');
+            const end = prompt('Enter end address:');
+            
+            if (!start || !end) return;
+            
+            try {
+                log(`Geocoding: ${start}`);
+                const startCoords = await geocode(start);
+                log(`Start: ${startCoords.name}`, 'success');
+                
+                log(`Geocoding: ${end}`);
+                const endCoords = await geocode(end);
+                log(`End: ${endCoords.name}`, 'success');
+                
+                log('Calculating route...');
+                const route = await getRoute(startCoords, endCoords);
+                log(`Route calculated successfully`, 'success');
+                
+                // Search at midpoint
+                const coordinates = route.geometry.coordinates;
+                const midIndex = Math.floor(coordinates.length / 2);
+                const [lon, lat] = coordinates[midIndex];
+                
+                log(`Searching at midpoint: ${lat.toFixed(6)}, ${lon.toFixed(6)}`);
+                
+                const restaurants = await fetchOverpassRestaurants(lat, lon, 1500);
+                
+                log(`\nFound ${restaurants.length} restaurants`, 'success');
+                restaurants.slice(0, 10).forEach((r, idx) => {
+                    log(`${idx + 1}. ${r.name} - ${r.address || 'No address'}`);
+                });
+                
+            } catch (error) {
+                log(`Error: ${error.message}`, 'error');
+            }
+        }
+        
+        log('Ready to test! Click a button above.', 'success');
+    </script>
+</body>
+</html>

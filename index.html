@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OnTheWay - Route-Aware Food Finder</title>
+    <link href='https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.css' rel='stylesheet' />
+    <link rel="stylesheet" href="css/styles.css">
+    <link rel="stylesheet" href="intro.css">
+</head>
+<body class="intro-active">
+    <!-- Intro Screen -->
+    <div class="intro-screen">
+        <div class="intro-content">
+            <img src="arrow.png" alt="Arrow" class="intro-arrow">
+            <img src="OnTheWay.png" alt="OnTheWay" class="intro-logo">
+        </div>
+    </div>
+    <div class="header">
+        <h1>OnTheWay</h1>
+        <p class="subtitle">Find food options on your way! 
+            <span class="info-tip" title="Tip: Use street addresses or neighborhoods for best results. Some specific building names may not be available.">ℹ️</span>
+        </p>
+        
+        <div class="controls">
+            <div class="input-group">
+                <label for="start">Starting Point</label>
+                <div class="autocomplete-container">
+                    <input type="text" id="start" placeholder="Enter starting address" autocomplete="off">
+                    <div id="startSuggestions" class="autocomplete-suggestions"></div>
+                </div>
+            </div>
+            
+            <div class="input-group">
+                <label for="end">Destination</label>
+                <div class="autocomplete-container">
+                    <input type="text" id="end" placeholder="Enter destination address" autocomplete="off">
+                    <div id="endSuggestions" class="autocomplete-suggestions"></div>
+                </div>
+            </div>
+            
+            <button id="findBtn">Find Food</button>
+        </div>
+    </div>
+    
+    <div class="map-container">
+        <div id="map"></div>
+        <div id="sidebar" class="sidebar">
+            <div class="sidebar-header">
+                <h2>Food Options</h2>
+                <div class="route-info" id="routeInfo"></div>
+            </div>
+            <div class="food-list" id="foodList"></div>
+        </div>
+    </div>
+
+    <script src='https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.js'></script>
+    <script src="js/config.js"></script>
+    <script src="js/mapbox-api.js"></script>
+    <script src="js/map-manager.js"></script>
+    <script src="js/ui-manager.js"></script>
+    <script src="js/autocomplete.js"></script>
+    <script src="js/restaurant-sources.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
