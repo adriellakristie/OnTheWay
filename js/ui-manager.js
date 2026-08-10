@@ -46,7 +46,12 @@ class UIManager {
         const minutes = Math.round(route.duration / 60);
         const miles = (route.distance / 1609.34).toFixed(1);
         
-        return `Original route: ${minutes} min, ${miles} mi`;
+        return `
+            <div>Original route: ${minutes} min, ${miles} mi</div>
+            <div style="font-size: 12px; color: #999; margin-top: 5px;">
+                Ordered from start to destination
+            </div>
+        `;
     }
     
     /**
@@ -55,13 +60,19 @@ class UIManager {
     createFoodItemHTML(option, index) {
         const detourClass = this.getDetourClass(option.detourMinutes);
         
+        // Only show "On the way!" if detour is 2 minutes or less
+        const detourText = option.detourMinutes <= 2
+            ? 'On the way!' 
+            : `+${option.detourMinutes} min detour`;
+        
         return `
             <div class="food-item" data-index="${index}">
                 <div class="food-item-content">
+                    <div class="food-number">#${index + 1}</div>
                     <div class="food-name">${this.escapeHtml(option.name)}</div>
                     <div class="food-address">${this.escapeHtml(option.address)}</div>
                     <div class="detour-cost ${detourClass}">
-                        ${option.detourMinutes === 0 ? 'On the way!' : `+${option.detourMinutes} min detour`}
+                        ${detourText}
                     </div>
                 </div>
             </div>

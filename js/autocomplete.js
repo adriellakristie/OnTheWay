@@ -1,4 +1,6 @@
-// Autocomplete functionality for address inputs
+// Autocomplete functionality for address inputs — Search Box API version
+// Depends on: js/borough-utils.js (isPointInNYC)
+// Depends on: js/mapbox-api.js (createSessionToken, suggestPlaces, retrievePlace)
 
 class AutocompleteManager {
     constructor(inputElement, suggestionsElement, token) {
@@ -8,111 +10,107 @@ class AutocompleteManager {
         this.selectedIndex = -1;
         this.currentSuggestions = [];
         this.debounceTimer = null;
-        
+        this.emptyStateTimer = null;
+        this.sessionToken = null; // created when a new search session starts
+
         this.init();
     }
-    
+
     init() {
-        // Input event - trigger search as user types
         this.input.addEventListener('input', (e) => {
             this.handleInput(e.target.value);
         });
-        
-        // Keyboard navigation
+
         this.input.addEventListener('keydown', (e) => {
             this.handleKeydown(e);
         });
-        
-        // Click outside to close
+
         document.addEventListener('click', (e) => {
             if (!this.input.contains(e.target) && !this.suggestions.contains(e.target)) {
                 this.hideSuggestions();
             }
         });
-        
-        // Focus - show previous suggestions if any
+
         this.input.addEventListener('focus', () => {
             if (this.currentSuggestions.length > 0) {
                 this.showSuggestions();
             }
         });
     }
-    
+
     handleInput(value) {
-        // Clear previous timer
         clearTimeout(this.debounceTimer);
-        
-        // Hide suggestions if input is empty
+        clearTimeout(this.emptyStateTimer);
+
         if (!value.trim()) {
             this.hideSuggestions();
+            this.sessionToken = null; // field cleared — next input starts a fresh session
             return;
         }
-        
-        // Debounce - wait 300ms after user stops typing
+
+        // Start a new billable session the moment the user begins typing
+        // into an empty/fresh field. Reused for every keystroke until they
+        // pick a result (which calls /retrieve and ends the session) or
+        // clear the field.
+        if (!this.sessionToken) {
+            this.sessionToken = createSessionToken();
+        }
+
         this.debounceTimer = setTimeout(() => {
             this.fetchSuggestions(value);
         }, 300);
     }
-    
+
     async fetchSuggestions(query) {
         try {
-            // Show loading state
             this.showLoading();
-            
-            // Build Mapbox Geocoding API URL with enhanced parameters
-            const params = new URLSearchParams({
-                access_token: this.token,
-                limit: CONFIG.AUTOCOMPLETE_LIMIT || 10,
-                autocomplete: true,
-                types: CONFIG.AUTOCOMPLETE_TYPES || 'poi,address,place,locality,neighborhood',
-                language: 'en',
-                fuzzyMatch: CONFIG.FUZZY_MATCH !== false // Default to true
-            });
-            
-            const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(query)}.json?${params}`;
-            
-            const response = await fetch(url);
-            
-            if (!response.ok) {
-                throw new Error('Failed to fetch suggestions');
+
+            const proximity = this.input.dataset.proximityLon
+                ? `${this.input.dataset.proximityLon},${this.input.dataset.proximityLat}`
+                : undefined;
+
+            this.currentSuggestions = await suggestPlaces(query, this.sessionToken, this.token, { proximity });
+
+            if (this.currentSuggestions.length === 0) {
+                clearTimeout(this.emptyStateTimer);
+                this.emptyStateTimer = setTimeout(() => {
+                    this.displaySuggestions();
+                }, 3000);
+            } else {
+                clearTimeout(this.emptyStateTimer);
+                this.displaySuggestions();
             }
-            
-            const data = await response.json();
-            this.currentSuggestions = data.features || [];
-            
-            // Display suggestions
-            this.displaySuggestions();
-            
+
         } catch (error) {
             console.error('Autocomplete error:', error);
             this.hideSuggestions();
         }
     }
-    
+
     showLoading() {
         this.suggestions.innerHTML = '<div class="suggestion-loading">Searching...</div>';
         this.suggestions.classList.add('visible');
     }
-    
+
     displaySuggestions() {
         if (this.currentSuggestions.length === 0) {
             this.suggestions.innerHTML = `
                 <div class="suggestion-loading">
-                    No results found. Try:
+                    No results found in NYC. Try:
                     <ul style="text-align: left; margin-top: 8px; padding-left: 20px; font-size: 12px;">
                         <li>Using street address instead of building name</li>
-                        <li>Adding city/region name</li>
+                        <li>Adding borough name (e.g. "Queens", "Bronx")</li>
                         <li>Using major landmarks nearby</li>
                     </ul>
                 </div>
             `;
             return;
         }
-        
+
         this.suggestions.innerHTML = this.currentSuggestions.map((suggestion, index) => {
-            const name = suggestion.text;
-            const fullAddress = suggestion.place_name;
-            
+            const name = suggestion.name;
+            const fullAddress = suggestion.full_address || suggestion.place_formatted;
+
             return `
                 <div class="suggestion-item" data-index="${index}">
                     <div class="suggestion-text">${this.escapeHtml(name)}</div>
@@ -120,51 +118,50 @@ class AutocompleteManager {
                 </div>
             `;
         }).join('');
-        
-        // Add click handlers
+
         this.suggestions.querySelectorAll('.suggestion-item').forEach((item, index) => {
             item.addEventListener('click', () => {
                 this.selectSuggestion(index);
             });
         });
-        
+
         this.showSuggestions();
         this.selectedIndex = -1;
     }
-    
+
     handleKeydown(e) {
         if (!this.suggestions.classList.contains('visible')) {
             return;
         }
-        
+
         const items = this.suggestions.querySelectorAll('.suggestion-item');
-        
+
         switch (e.key) {
             case 'ArrowDown':
                 e.preventDefault();
                 this.selectedIndex = Math.min(this.selectedIndex + 1, items.length - 1);
                 this.updateActiveItem(items);
                 break;
-                
+
             case 'ArrowUp':
                 e.preventDefault();
                 this.selectedIndex = Math.max(this.selectedIndex - 1, -1);
                 this.updateActiveItem(items);
                 break;
-                
+
             case 'Enter':
                 e.preventDefault();
                 if (this.selectedIndex >= 0 && this.selectedIndex < items.length) {
                     this.selectSuggestion(this.selectedIndex);
                 }
                 break;
-                
+
             case 'Escape':
                 this.hideSuggestions();
                 break;
         }
     }
-    
+
     updateActiveItem(items) {
         items.forEach((item, index) => {
             if (index === this.selectedIndex) {
@@ -175,32 +172,41 @@ class AutocompleteManager {
             }
         });
     }
-    
-    selectSuggestion(index) {
+
+    async selectSuggestion(index) {
         const suggestion = this.currentSuggestions[index];
-        if (suggestion) {
-            this.input.value = suggestion.place_name;
-            
-            // Store the coordinates for later use
-            this.input.dataset.lon = suggestion.center[0];
-            this.input.dataset.lat = suggestion.center[1];
-            
-            this.hideSuggestions();
-            
-            // Trigger change event so other parts of the app know
+        if (!suggestion) return;
+
+        this.hideSuggestions();
+
+        try {
+            // /retrieve is the call that terminates this billable session —
+            // must reuse the same sessionToken from the /suggest calls above.
+            const place = await retrievePlace(suggestion.mapbox_id, this.sessionToken, this.token);
+
+            this.input.value = place.place_name;
+            this.input.dataset.lon = place.center[0];
+            this.input.dataset.lat = place.center[1];
+
             this.input.dispatchEvent(new Event('change'));
+        } catch (error) {
+            console.error('Failed to retrieve place details:', error);
+            alert(error.message || 'Could not load details for that place. Please try again.');
+        } finally {
+            // Session is over (completed or failed) — next keystroke starts a new one
+            this.sessionToken = null;
         }
     }
-    
+
     showSuggestions() {
         this.suggestions.classList.add('visible');
     }
-    
+
     hideSuggestions() {
         this.suggestions.classList.remove('visible');
         this.selectedIndex = -1;
     }
-    
+
     escapeHtml(text) {
         const div = document.createElement('div');
         div.textContent = text;

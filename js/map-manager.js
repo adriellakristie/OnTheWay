@@ -1,4 +1,5 @@
 // Map management utilities
+// Depends on: js/borough-utils.js (NYC_SERVICE_BBOX)
 
 class MapManager {
     constructor(containerId, token, config) {
@@ -14,6 +15,69 @@ class MapManager {
         this.map.addControl(new mapboxgl.NavigationControl());
         
         this.markers = [];
+        
+        // Add NYC highlight + lock panning to the service area as soon as the map loads
+        this.map.on('load', () => {
+            this.highlightServiceArea();
+            this.setMaxBounds([
+                [NYC_SERVICE_BBOX[0], NYC_SERVICE_BBOX[1]], // Southwest
+                [NYC_SERVICE_BBOX[2], NYC_SERVICE_BBOX[3]]  // Northeast
+            ]);
+        });
+    }
+    
+    /**
+     * Gray out everywhere outside the actual 5-borough NYC shape (not a
+     * rectangle) and outline the shape itself, using the real borough
+     * polygons from NYC_BOROUGHS_GEOJSON.
+     *
+     * Uses turf.mask() to compute "safe world area minus the NYC shape" as
+     * one real GeoJSON polygon-with-holes, rather than relying on Mapbox GL
+     * to punch a hole at render time. The mask boundary is capped at ±85°
+     * latitude (not ±90°) since Web Mercator can't represent the poles —
+     * using literal ±90 is what caused the earlier version to render as a
+     * solid block instead of a cutout.
+     */
+    highlightServiceArea() {
+        if (this.map.getSource('outside-nyc')) return;
+
+        const nycShape = getNycUnion();
+
+        const worldMask = turf.bboxPolygon([-180, -85, 180, 85]);
+        const overlay = turf.mask(nycShape, worldMask);
+
+        this.map.addSource('outside-nyc', {
+            type: 'geojson',
+            data: overlay
+        });
+
+        this.map.addLayer({
+            id: 'outside-nyc-overlay',
+            type: 'fill',
+            source: 'outside-nyc',
+            paint: {
+                'fill-color': '#666',
+                'fill-opacity': 0.5
+            }
+        });
+
+        // Outline the NYC shape itself (borough-accurate, not a rectangle)
+        this.map.addSource('nyc-boundary', {
+            type: 'geojson',
+            data: nycShape
+        });
+
+        this.map.addLayer({
+            id: 'nyc-boundary-line',
+            type: 'line',
+            source: 'nyc-boundary',
+            layout: { 'line-join': 'round' },
+            paint: {
+                'line-color': '#22c55e',
+                'line-width': 1.5,
+                'line-opacity': 0.6
+            }
+        });
     }
     
     /**
@@ -88,6 +152,14 @@ class MapManager {
         }, new mapboxgl.LngLatBounds(coordinates[0], coordinates[0]));
         
         this.map.fitBounds(bounds, { padding });
+    }
+    
+    /**
+     * Set max bounds to restrict panning
+     * bounds: [[west, south], [east, north]]
+     */
+    setMaxBounds(bounds) {
+        this.map.setMaxBounds(bounds);
     }
     
     /**

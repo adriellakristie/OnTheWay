@@ -1,4 +1,5 @@
 // Main application logic
+// Depends on: js/borough-utils.js, Turf.js (https://unpkg.com/@turf/turf@6/turf.min.js)
 let mapManager;
 let uiManager;
 let startAutocomplete;
@@ -6,6 +7,64 @@ let endAutocomplete;
 let startCoords = null;
 let endCoords = null;
 let routeData = null;
+
+// Helper function to calculate distance between two points in meters
+function calculateDistance(lat1, lon1, lat2, lon2) {
+    const R = 6371e3; // Earth's radius in meters
+    const φ1 = lat1 * Math.PI / 180;
+    const φ2 = lat2 * Math.PI / 180;
+    const Δφ = (lat2 - lat1) * Math.PI / 180;
+    const Δλ = (lon2 - lon1) * Math.PI / 180;
+
+    const a = Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
+              Math.cos(φ1) * Math.cos(φ2) *
+              Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+    return R * c; // Distance in meters
+}
+
+/**
+ * Given a route line and its total length, find how far a point sits
+ * off the actual road (distanceFromRouteKm) and how far along the route
+ * it is, 0 = start, 1 = destination (progressAlongRoute).
+ */
+function calculateRoutePosition(lon, lat, routeLine, routeLengthKm) {
+    const snapped = turf.nearestPointOnLine(routeLine, turf.point([lon, lat]));
+    return {
+        distanceFromRouteKm: snapped.properties.dist,
+        progressAlongRoute: routeLengthKm > 0 ? snapped.properties.location / routeLengthKm : 0
+    };
+}
+
+/**
+ * Pick up to `limit` options, bucketed into near-start / middle / near-destination
+ * thirds of the route so results aren't all clustered near one end.
+ */
+function pickSpreadAcrossRoute(options, limit) {
+    const buckets = [[], [], []];
+    options.forEach(o => {
+        const bucketIndex = Math.min(2, Math.floor(o.progressAlongRoute * 3));
+        buckets[bucketIndex].push(o);
+    });
+
+    buckets.forEach(b => b.sort((a, b) => a.detourMinutes - b.detourMinutes));
+
+    const perBucket = Math.ceil(limit / 3);
+    let picked = buckets.flatMap(b => b.slice(0, perBucket));
+
+    if (picked.length < limit) {
+        const pickedSet = new Set(picked);
+        const leftover = options
+            .filter(o => !pickedSet.has(o))
+            .sort((a, b) => a.detourMinutes - b.detourMinutes);
+        picked.push(...leftover.slice(0, limit - picked.length));
+    }
+
+    return picked
+        .sort((a, b) => a.progressAlongRoute - b.progressAlongRoute)
+        .slice(0, limit);
+}
 
 // Get DOM elements
 const startInput = document.getElementById('start');
@@ -85,7 +144,7 @@ async function handleFindFood() {
     mapManager.clearMarkers();
     
     try {
-        // Step 1: Geocode addresses
+        // Step 1: Geocode addresses (throws if outside the 5 boroughs)
         startCoords = await geocodeAddress(startAddress, CONFIG.MAPBOX_TOKEN);
         endCoords = await geocodeAddress(endAddress, CONFIG.MAPBOX_TOKEN);
         
@@ -129,9 +188,12 @@ function displayRouteOnMap() {
         popup: new mapboxgl.Popup().setHTML(`<strong>End:</strong><br>${endCoords.name}`)
     });
     
-    // Fit map to route
+    // Fit map to route with padding
     const coordinates = routeData.geometry.coordinates;
-    mapManager.fitBounds(coordinates, 100);
+    mapManager.fitBounds(coordinates, 50);
+    
+    // Note: max bounds are already locked to the 5-borough NYC_SERVICE_BBOX
+    // on map load (see MapManager) — no need to reset them per-route.
 }
 
 // Find food along route
@@ -216,11 +278,36 @@ async function findFoodAlongRoute() {
         }));
     }
     
-    console.log(`\n💰 Calculating detours for ${allRestaurants.length} restaurants...`);
+    // Filter to the 5 NYC boroughs using a real point-in-polygon check against
+    // the actual borough shapes (restaurant results don't carry Mapbox
+    // `context`, so isInServiceArea doesn't apply — this is the geometry-accurate
+    // equivalent).
+    const nycRestaurants = allRestaurants.filter(r => isPointInNYC(r.lat, r.lon));
     
-    // Calculate detour for each restaurant
+    console.log(`📍 Filtered to NYC (5 boroughs): ${nycRestaurants.length} restaurants`);
+    
+    // Snap each restaurant onto the actual route line to get:
+    //  - distanceFromRouteKm: how far off the road it really is
+    //  - progressAlongRoute: 0 (near start) → 1 (near destination)
+    console.log(`\n🧭 Matching restaurants against the actual route path...`);
+    const routeLine = turf.lineString(coordinates);
+    const routeLengthKm = turf.length(routeLine, { units: 'kilometers' });
+    
+    const withRoutePosition = nycRestaurants.map(r => ({
+        ...r,
+        ...calculateRoutePosition(r.lon, r.lat, routeLine, routeLengthKm)
+    }));
+    
+    const maxDistanceKm = CONFIG.MAX_DISTANCE_FROM_ROUTE_KM || 0.5;
+    const onRouteRestaurants = withRoutePosition.filter(r => r.distanceFromRouteKm <= maxDistanceKm);
+    
+    console.log(`🛣️  On-route (within ${maxDistanceKm}km of the path): ${onRouteRestaurants.length} restaurants`);
+    
+    console.log(`\n💰 Calculating detours for on-route restaurants...`);
+    
+    // Calculate detour cost for each on-route restaurant
     const foodOptions = await Promise.all(
-        allRestaurants.map(async (restaurant) => {
+        onRouteRestaurants.map(async (restaurant) => {
             const detourMinutes = await calculateDetour(restaurant.lon, restaurant.lat);
             
             return {
@@ -229,6 +316,8 @@ async function findFoodAlongRoute() {
                 lon: restaurant.lon,
                 lat: restaurant.lat,
                 detourMinutes,
+                distanceFromRouteKm: restaurant.distanceFromRouteKm,
+                progressAlongRoute: restaurant.progressAlongRoute,
                 source: restaurant.source || 'unknown'
             };
         })
@@ -236,23 +325,21 @@ async function findFoodAlongRoute() {
     
     console.log(`✅ Calculated detours for ${foodOptions.length} restaurants`);
     
-    // Filter out restaurants with huge detours (more than 30 minutes)
-    const reasonableOptions = foodOptions.filter(option => option.detourMinutes < 30);
+    // Filter out restaurants with huge detours (more than 10 minutes adds significant time)
+    const reasonableOptions = foodOptions.filter(option => option.detourMinutes < 10);
     
-    console.log(`🎯 After filtering (max 30min detour): ${reasonableOptions.length} restaurants`);
+    console.log(`🎯 After filtering (max 10min detour): ${reasonableOptions.length} restaurants`);
     
-    // Sort by detour cost
-    reasonableOptions.sort((a, b) => a.detourMinutes - b.detourMinutes);
-    
-    // Return top results
-    const topResults = reasonableOptions.slice(0, CONFIG.FOOD_DISPLAY_LIMIT);
-    console.log(`📋 Showing top ${topResults.length} results\n`);
+    // Spread results across the route (near start / middle / near destination)
+    // instead of just taking whichever cluster is closest to the start.
+    const topResults = pickSpreadAcrossRoute(reasonableOptions, CONFIG.FOOD_DISPLAY_LIMIT);
+    console.log(`📋 Showing top ${topResults.length} results, spread across the route\n`);
     
     // Log the final results for debugging
     if (topResults.length > 0) {
         console.log(`🏆 Top Results:`);
         topResults.forEach((r, idx) => {
-            console.log(`   ${idx + 1}. ${r.name} (+${r.detourMinutes.toFixed(1)} min)`);
+            console.log(`   ${idx + 1}. ${r.name} (+${r.detourMinutes.toFixed(1)} min, ${(r.progressAlongRoute * 100).toFixed(0)}% along route)`);
             console.log(`      📍 ${r.address || `${r.lat.toFixed(4)}, ${r.lon.toFixed(4)}`}`);
         });
     }
@@ -271,14 +358,23 @@ async function calculateDetour(placeLon, placeLat) {
         );
         
         if (!routeWithStop) {
+            console.warn(`⚠️ No route found for restaurant at (${placeLat.toFixed(4)}, ${placeLon.toFixed(4)})`);
             return 999; // Large number if route not found
         }
         
         const detourDuration = routeWithStop.duration;
         const originalDuration = routeData.duration;
         
-        // Return difference in minutes
-        return Math.max(0, Math.round((detourDuration - originalDuration) / 60));
+        // Calculate detour in minutes (using precise decimals before rounding)
+        const detourMinutes = (detourDuration - originalDuration) / 60;
+        
+        // Log suspicious results (negative or very small detours for off-route places)
+        if (detourMinutes < 0.5) {
+            console.log(`🤔 Very small detour: ${detourMinutes.toFixed(2)} min for (${placeLat.toFixed(4)}, ${placeLon.toFixed(4)})`);
+        }
+        
+        // Return difference in minutes (round to 1 decimal place for accuracy)
+        return Math.max(0, Math.round(detourMinutes));
     } catch (error) {
         console.error('Error calculating detour:', error);
         return 999;
