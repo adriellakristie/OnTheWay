@@ -12,37 +12,42 @@
     <!-- Intro Screen -->
     <div class="intro-screen">
         <div class="intro-content">
-            <img src="arrow.png" alt="Arrow" class="intro-arrow">
-            <img src="OnTheWay.png" alt="OnTheWay" class="intro-logo">
+            <img src="logo-runner2.png" alt="logo" class="intro-small">
+            <!-- <img src="logo-runner3.png" alt="OnTheWay" class="intro-logo"> -->
         </div>
     </div>
+
     <div class="header">
-        <h1>OnTheWay</h1>
-        <p class="subtitle">Find food options on your way! 
-            Make sure to use street address for better results!
-        </p>
-        
+        <div class="header-logo">
+            <img src="logo-runner.png" alt="OnTheWay">
+        </div>
+        <h1 class="visually-hidden">OnTheWay</h1>
+        <p class="visually-hidden">Find food options on your way! Make sure to use street address for better results!</p>
+
         <div class="controls">
             <div class="input-group">
-                <label for="start">Starting Point</label>
+                <label for="start" class="visually-hidden">Starting Point</label>
                 <div class="autocomplete-container">
-                    <input type="text" id="start" placeholder="Enter starting address" autocomplete="off">
+                    <input type="text" id="start" placeholder="Enter Start Point" autocomplete="off">
                     <div id="startSuggestions" class="autocomplete-suggestions"></div>
                 </div>
             </div>
-            
+
             <div class="input-group">
-                <label for="end">Destination</label>
+                <label for="end" class="visually-hidden">Destination</label>
                 <div class="autocomplete-container">
-                    <input type="text" id="end" placeholder="Enter destination address" autocomplete="off">
+                    <input type="text" id="end" placeholder="Enter Destination" autocomplete="off">
                     <div id="endSuggestions" class="autocomplete-suggestions"></div>
                 </div>
             </div>
-            
-            <button id="findBtn">Find Food</button>
+
+            <button id="findBtn">
+                <img src="logo-burger.png" alt="" class="btn-icon">
+                Find Food
+            </button>
         </div>
     </div>
-    
+
     <div class="map-container">
         <div id="map"></div>
         <div id="sidebar" class="sidebar">
@@ -53,16 +58,17 @@
             <div class="food-list" id="foodList"></div>
         </div>
     </div>
-<script src='https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.js'></script>
-<script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
-<script src="js/config.js"></script>
-<script src="js/nyc-borough-geojson.js"></script>
-<script src="js/borough-utils.js"></script>
-<script src="js/mapbox-api.js"></script>
-<script src="js/map-manager.js"></script>
-<script src="js/ui-manager.js"></script>
-<script src="js/autocomplete.js"></script>
-<script src="js/restaurant-sources.js"></script>
-<script src="app.js"></script>
+
+    <script src='https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.js'></script>
+    <script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
+    <script src="js/config.js"></script>
+    <script src="js/nyc-borough-geojson.js"></script>
+    <script src="js/borough-utils.js"></script>
+    <script src="js/mapbox-api.js"></script>
+    <script src="js/map-manager.js"></script>
+    <script src="js/ui-manager.js"></script>
+    <script src="js/autocomplete.js"></script>
+    <script src="js/restaurant-sources.js"></script>
+    <script src="app.js"></script>
 </body>
 </html>

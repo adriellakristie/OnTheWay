@@ -178,13 +178,13 @@ function displayRouteOnMap() {
     
     // Add start marker
     mapManager.addMarker(startCoords.lon, startCoords.lat, {
-        color: '#22c55e',
+        color: '#99a631',
         popup: new mapboxgl.Popup().setHTML(`<strong>Start:</strong><br>${startCoords.name}`)
     });
     
     // Add end marker
     mapManager.addMarker(endCoords.lon, endCoords.lat, {
-        color: '#ef4444',
+        color: '#582c39',
         popup: new mapboxgl.Popup().setHTML(`<strong>End:</strong><br>${endCoords.name}`)
     });
     

@@ -2,7 +2,7 @@
 const CONFIG = {
     MAPBOX_TOKEN: 'pk.eyJ1IjoiYWRyaWVsbGFrcmlzdGllIiwiYSI6ImNtcG9kODg1bzAyYTMyc29zMnFjbHAxdHgifQ.LPiITvZ7f1k_sOnEuBafAw', // Replace with your token
     FOURSQUARE_API_KEY: '', // Optional: Get free key at https://foursquare.com/developers/apps
-    MAP_STYLE: 'mapbox://styles/mapbox/streets-v12',
+    MAP_STYLE: 'mapbox://styles/mapbox/light-v11',
     DEFAULT_CENTER: [-73.94, 40.70], // Centered roughly over all 5 boroughs
     DEFAULT_ZOOM: 10,
     FOOD_SEARCH_LIMIT: 10,

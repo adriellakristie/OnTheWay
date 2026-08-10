@@ -48,7 +48,7 @@ class UIManager {
         
         return `
             <div>Original route: ${minutes} min, ${miles} mi</div>
-            <div style="font-size: 12px; color: #999; margin-top: 5px;">
+            <div style="font-size: 12px; color: rgba(88, 44, 57, 0.6); margin-top: 5px;">
                 Ordered from start to destination
             </div>
         `;
@@ -104,7 +104,7 @@ class UIManager {
         return `
             <strong>${this.escapeHtml(option.name)}</strong><br>
             <small>${this.escapeHtml(option.address)}</small><br>
-            <strong style="color: #007AFF">
+            <strong style="color: #99a631">
                 ${option.detourMinutes === 0 ? 'On the way!' : `+${option.detourMinutes} min`}
             </strong>
         `;

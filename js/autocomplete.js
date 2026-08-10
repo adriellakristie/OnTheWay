@@ -1,5 +1,5 @@
 // Autocomplete functionality for address inputs — Search Box API version
-// Depends on: js/borough-utils.js (isPointInNYC)
+// Depends on: js/borough-utils.js (NYC_SERVICE_BBOX, isInServiceArea)
 // Depends on: js/mapbox-api.js (createSessionToken, suggestPlaces, retrievePlace)
 
 class AutocompleteManager {

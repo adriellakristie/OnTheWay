@@ -56,8 +56,8 @@ class MapManager {
             type: 'fill',
             source: 'outside-nyc',
             paint: {
-                'fill-color': '#666',
-                'fill-opacity': 0.5
+                'fill-color': '#582c39',
+                'fill-opacity': 0.12
             }
         });
 
@@ -73,9 +73,9 @@ class MapManager {
             source: 'nyc-boundary',
             layout: { 'line-join': 'round' },
             paint: {
-                'line-color': '#22c55e',
+                'line-color': '#99a631',
                 'line-width': 1.5,
-                'line-opacity': 0.6
+                'line-opacity': 0.55
             }
         });
     }
@@ -136,9 +136,9 @@ class MapManager {
                 'line-cap': 'round'
             },
             paint: {
-                'line-color': '#007AFF',
-                'line-width': 5,
-                'line-opacity': 0.8
+                'line-color': '#582c39',
+                'line-width': 4,
+                'line-opacity': 0.9
             }
         });
     }
@@ -219,10 +219,10 @@ class MapManager {
                     ],
                     base: 2
                 },
-                'circle-color': '#2f6bb5',
-                'circle-opacity': 0.1,
-                'circle-stroke-width': 2,
-                'circle-stroke-color': '#2f6bb5',
+                'circle-color': '#99a631',
+                'circle-opacity': 0.08,
+                'circle-stroke-width': 1.5,
+                'circle-stroke-color': '#99a631',
                 'circle-stroke-opacity': 0.3
             }
         });
@@ -231,7 +231,7 @@ class MapManager {
     /**
      * Create a custom marker element
      */
-    createNumberedMarker(number, color = '#ff6b6b') {
+    createNumberedMarker(number, color = '#99a631') {
         const el = document.createElement('div');
         el.style.cssText = `
             background-color: ${color};
