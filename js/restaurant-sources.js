@@ -1,4 +1,5 @@
 // Restaurant data sources - Multiple APIs for comprehensive coverage
+// Depends on: js/borough-utils.js (NYC_SERVICE_BBOX)
 
 /**
  * Fetch restaurants from Foursquare API
@@ -139,27 +140,46 @@ function formatOSMAddress(tags, lat, lon) {
 }
 
 /**
- * Fetch restaurants from Mapbox (current method)
+ * Fetch restaurants from Mapbox Search Box's category endpoint.
+ * Previously used a text search for the literal word "restaurant" against
+ * the legacy Geocoding API — that matched place NAMES (e.g. streets
+ * literally called "Restaurant Row" in Massachusetts) instead of actually
+ * finding restaurants, which is why results were showing up states away.
+ * The category endpoint searches by POI category instead of name text,
+ * and bbox properly constrains it to the NYC service area.
+ * Billed per request (not per session) — 25,000 free requests/month.
  */
-async function fetchMapboxRestaurants(lat, lon, token) {
+async function fetchMapboxRestaurants(lat, lon, token, radius = 2000) {
     try {
-        const url = `https://api.mapbox.com/geocoding/v5/mapbox.places/restaurant.json?proximity=${lon},${lat}&limit=50&access_token=${token}`;
-        
+        const params = new URLSearchParams({
+            proximity: `${lon},${lat}`,
+            bbox: NYC_SERVICE_BBOX.join(','),
+            limit: 25,
+            access_token: token
+        });
+
+        const url = `https://api.mapbox.com/search/searchbox/v1/category/restaurant?${params}`;
+
         const response = await fetch(url);
-        
+
         if (!response.ok) {
             throw new Error('Mapbox API request failed');
         }
-        
+
         const data = await response.json();
-        
-        return data.features.map(place => ({
-            name: place.text || place.place_name,
-            lat: place.center[1],
-            lon: place.center[0],
-            address: place.place_name,
-            source: 'mapbox'
-        }));
+
+        return (data.features || [])
+            .map(place => ({
+                name: place.properties.name,
+                lat: place.geometry.coordinates[1],
+                lon: place.geometry.coordinates[0],
+                address: place.properties.full_address || place.properties.place_formatted || '',
+                source: 'mapbox'
+            }))
+            // The category endpoint biases by proximity/bbox but doesn't take
+            // a hard radius cutoff — filter client-side so results stay
+            // genuinely comparable to the Foursquare/OSM sources.
+            .filter(r => calculateDistance(lat, lon, r.lat, r.lon) <= radius);
     } catch (error) {
         console.error('Mapbox API error:', error);
         return [];
@@ -176,7 +196,7 @@ async function fetchRestaurantsFromMultipleSources(lat, lon, token, radius = 200
     const [foursquareResults, overpassResults, mapboxResults] = await Promise.all([
         fetchFoursquareRestaurants(lat, lon, radius),
         fetchOverpassRestaurants(lat, lon, radius),
-        fetchMapboxRestaurants(lat, lon, token)
+        fetchMapboxRestaurants(lat, lon, token, radius)
     ]);
     
     // Combine all results
