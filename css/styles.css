@@ -412,3 +412,117 @@ body {
     color: var(--color-cream);
     border: 2px solid var(--color-olive);
 }
+/* ---------- Phones / installed app ---------- */
+
+/* Keep content clear of the notch and home bar when running full-screen
+   as an installed app (viewport-fit=cover in index.html). */
+.header {
+    padding-top: max(16px, env(safe-area-inset-top));
+    padding-left: max(28px, env(safe-area-inset-left));
+    padding-right: max(28px, env(safe-area-inset-right));
+}
+
+@media (max-width: 768px) {
+    .header {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 10px;
+        padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 12px max(14px, env(safe-area-inset-left));
+    }
+
+    .header-logo {
+        justify-content: center;
+    }
+
+    .header-logo img {
+        height: 34px;
+    }
+
+    .controls {
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+    }
+
+    .input-group {
+        flex: 0 0 auto;
+        min-width: 0;
+    }
+
+    /* 16px+ stops iOS Safari from zooming the page when an input is focused */
+    .autocomplete-container input {
+        font-size: 16px;
+        padding: 12px 18px;
+    }
+
+    #findBtn {
+        justify-content: center;
+        padding: 12px 20px;
+        font-size: 16px;
+    }
+
+    #findBtn:hover:not(:disabled) {
+        transform: none;
+    }
+
+    .autocomplete-suggestions {
+        max-height: 45vh;
+    }
+
+    .suggestion-item {
+        padding: 14px 18px; /* bigger tap targets */
+    }
+
+    /* Results become a bottom sheet over the map */
+    .sidebar {
+        top: auto;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        width: auto;
+        max-width: none;
+        max-height: 48%;
+        border-radius: 22px 22px 0 0;
+        padding: 10px 16px max(16px, env(safe-area-inset-bottom));
+        transform: translateY(105%);
+        -webkit-overflow-scrolling: touch;
+        overscroll-behavior: contain;
+    }
+
+    .sidebar.visible {
+        transform: translateY(0);
+    }
+
+    /* Grab handle so the sheet reads as a sheet */
+    .sidebar::before {
+        content: '';
+        display: block;
+        width: 40px;
+        height: 5px;
+        border-radius: 999px;
+        background: rgba(88, 44, 57, 0.2);
+        margin: 0 auto 10px;
+    }
+
+    .sidebar-header {
+        margin-bottom: 10px;
+        padding-bottom: 10px;
+    }
+
+    .sidebar-header h2 {
+        font-size: 18px;
+    }
+
+    .food-item:hover {
+        transform: none;
+    }
+
+    .loading,
+    .error {
+        top: max(16px, env(safe-area-inset-top));
+        max-width: calc(100vw - 32px);
+        text-align: center;
+        white-space: normal;
+        border-radius: 18px;
+    }
+}

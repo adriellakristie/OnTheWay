@@ -12,7 +12,8 @@ class MapManager {
             zoom: config.DEFAULT_ZOOM
         });
         
-        this.map.addControl(new mapboxgl.NavigationControl());
+        // Top-left: the results panel covers the top-right corner
+        this.map.addControl(new mapboxgl.NavigationControl(), 'top-left');
         
         this.markers = [];
         
@@ -165,10 +166,11 @@ class MapManager {
     /**
      * Fly to a specific location
      */
-    flyTo(lon, lat, zoom = 15) {
+    flyTo(lon, lat, zoom = 15, padding = 0) {
         this.map.flyTo({
             center: [lon, lat],
-            zoom: zoom
+            zoom: zoom,
+            padding
         });
     }
     

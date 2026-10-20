@@ -2,8 +2,19 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>OnTheWay - Route-Aware Food Finder</title>
+    <meta name="description" content="Find food along your route in NYC, ranked by how little it adds to your trip.">
+
+    <!-- Installable app (PWA) -->
+    <link rel="manifest" href="manifest.webmanifest">
+    <meta name="theme-color" content="#582c39">
+    <link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="OnTheWay">
     <link href='https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.css' rel='stylesheet' />
     <link rel="stylesheet" href="css/styles.css">
     <link rel="stylesheet" href="intro.css">
@@ -60,7 +71,7 @@
     </div>
 
     <script src='https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.js'></script>
-    <script src="https://unpkg.com/@turf/turf@6/turf.min.js"></script>
+    <script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
     <script src="js/config.js"></script>
     <script src="js/nyc-borough-geojson.js"></script>
     <script src="js/borough-utils.js"></script>
@@ -70,5 +81,13 @@
     <script src="js/autocomplete.js"></script>
     <script src="js/restaurant-sources.js"></script>
     <script src="app.js"></script>
+    <script>
+        // Offline support + "Add to Home Screen" (see sw.js)
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('/sw.js').catch(err => console.warn('Service worker registration failed:', err));
+            });
+        }
+    </script>
 </body>
 </html>

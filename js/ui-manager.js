@@ -68,7 +68,7 @@ class UIManager {
         return `
             <div class="food-item" data-index="${index}">
                 <div class="food-item-content">
-                    <div class="food-number">#${index + 1}</div>
+                    <div class="food-number">#${index}</div>
                     <div class="food-name">${this.escapeHtml(option.name)}</div>
                     <div class="food-address">${this.escapeHtml(option.address)}</div>
                     <div class="detour-cost ${detourClass}">

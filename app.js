@@ -1,5 +1,5 @@
 // Main application logic
-// Depends on: js/borough-utils.js, Turf.js (https://unpkg.com/@turf/turf@6/turf.min.js)
+// Depends on: js/borough-utils.js, Turf.js (https://unpkg.com/@turf/turf@6.5.0/turf.min.js)
 let mapManager;
 let uiManager;
 let startAutocomplete;
@@ -162,6 +162,13 @@ async function handleFindFood() {
         return;
     }
     
+    // Routes and restaurants need live data — say so plainly instead of
+    // surfacing a confusing network error (the installed app can open offline).
+    if (!navigator.onLine) {
+        uiManager.showError("You're offline. Connect to the internet to find food on your route.");
+        return;
+    }
+    
     // Check for API token
     if (CONFIG.MAPBOX_TOKEN === 'YOUR_MAPBOX_ACCESS_TOKEN') {
         uiManager.showError('Please add your Mapbox access token in js/config.js');
@@ -196,10 +203,29 @@ async function handleFindFood() {
         
     } catch (error) {
         console.error('Error:', error);
-        uiManager.showError(error.message);
+        // fetch() rejects with a TypeError when there's no connection at all
+        // (navigator.onLine above misses captive portals, flaky signal, etc.)
+        const isNetworkFailure = error instanceof TypeError && /fetch|network|load failed/i.test(error.message);
+        uiManager.showError(isNetworkFailure
+            ? "Couldn't reach the internet. Check your connection and try again."
+            : error.message);
     } finally {
         findBtn.disabled = false;
     }
+}
+
+// On phones the results sheet covers the bottom ~half of the map, so keep
+// the route (and any place flown to) in the visible top part.
+function isPhoneLayout() {
+    return window.matchMedia('(max-width: 768px)').matches;
+}
+
+function getMapPadding() {
+    if (!isPhoneLayout()) return 50;
+    // The sheet's max height (48% of the map, see styles.css). Measured from
+    // the map rather than the sheet, which may not be filled in yet.
+    const sheetHeight = document.querySelector('.map-container').offsetHeight * 0.48;
+    return { top: 40, left: 30, right: 30, bottom: sheetHeight + 20 };
 }
 
 // Display route on map
@@ -221,7 +247,7 @@ function displayRouteOnMap() {
     
     // Fit map to route with padding
     const coordinates = routeData.geometry.coordinates;
-    mapManager.fitBounds(coordinates, 50);
+    mapManager.fitBounds(coordinates, getMapPadding());
     
     // Note: max bounds are already locked to the 5-borough NYC_SERVICE_BBOX
     // on map load (see MapManager) — no need to reset them per-route.
@@ -431,7 +457,7 @@ function displayFoodOptions(options) {
     document.querySelectorAll('.food-item').forEach((item, index) => {
         item.addEventListener('click', () => {
             const option = options[index];
-            mapManager.flyTo(option.lon, option.lat);
+            mapManager.flyTo(option.lon, option.lat, 15, getMapPadding());
         });
     });
     
