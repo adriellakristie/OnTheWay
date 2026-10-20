@@ -69,9 +69,9 @@ async function suggestPlaces(query, sessionToken, token, { proximity } = {}) {
  * Retrieve full details (including coordinates) for a suggestion returned
  * by suggestPlaces(). Must use the SAME sessionToken used for the /suggest
  * calls that produced this mapboxId — this is what terminates the billable
- * session. Throws if the resolved location falls outside the real 5-borough
- * NYC shape (geometry check via isPointInNYC, not Mapbox's context labels —
- * those vary in format and were rejecting valid addresses).
+ * session. Throws if the resolved location falls outside NYC (see
+ * isFeatureInNYC: the 5-borough shape, plus Mapbox's own NYC label for
+ * bridges/waterfront points the land-only shape misses).
  */
 async function retrievePlace(mapboxId, sessionToken, token) {
     const params = new URLSearchParams({
@@ -92,23 +92,17 @@ async function retrievePlace(mapboxId, sessionToken, token) {
     }
 
     const legacyShaped = toLegacyFeatureShape(feature);
-    const [lon, lat] = legacyShaped.center;
 
-    if (!isPointInNYC(lat, lon)) {
+    if (!isFeatureInNYC(legacyShaped)) {
         throw new Error('This location is outside our service area. Please choose an address in NYC (Manhattan, Brooklyn, Queens, the Bronx, or Staten Island).');
     }
 
     return legacyShaped;
 }
 
-/**
- * Geocode an address to coordinates in a single request (no session/typing
- * flow involved) — e.g. for a pasted address or programmatic lookup.
- * Uses /forward, which is billed per request rather than per session.
- */
-async function geocodeAddress(address, token) {
+async function forwardGeocode(query, token) {
     const params = new URLSearchParams({
-        q: address,
+        q: query,
         access_token: token,
         limit: 5,
         language: 'en',
@@ -121,24 +115,123 @@ async function geocodeAddress(address, token) {
     }
 
     const data = await response.json();
-    const features = (data.features || []).map(toLegacyFeatureShape);
+    return (data.features || []).map(toLegacyFeatureShape);
+}
+
+/**
+ * Drop trailing ", Queens" / ", Brooklyn, NY" / ", New York" style suffixes.
+ */
+function stripLocalitySuffix(address) {
+    const suffix = /(,\s*(manhattan|brooklyn|queens|(the\s+)?bronx|staten island|new york( city)?|nyc|ny)(\s+\d{5})?)+\s*$/i;
+    return address.replace(suffix, '').trim();
+}
+
+/**
+ * Geocode an address to coordinates in a single request (no session/typing
+ * flow involved) — e.g. for a pasted address or programmatic lookup.
+ * Uses /forward, which is billed per request rather than per session.
+ */
+async function geocodeAddress(address, token) {
+    let features = await forwardGeocode(address, token);
+
+    // /forward often returns nothing when a borough/city suffix is appended
+    // (e.g. "Astoria Park, Queens"), so retry without it.
+    if (features.length === 0) {
+        const stripped = stripLocalitySuffix(address);
+        if (stripped !== address) {
+            features = await forwardGeocode(stripped, token);
+        }
+    }
 
     if (features.length === 0) {
         throw new Error(`Could not find location: ${address}`);
     }
 
-    const validFeature = features.find(f => isPointInNYC(f.center[1], f.center[0]));
+    // Prefer the best match. Only fall back to a lower-ranked NYC result when
+    // it has the exact name typed (e.g. "Broadway", where a Long Island
+    // Broadway ranks first) — otherwise a loose match silently swaps places:
+    // "Newark Airport" became a W 44th St shop named "Newark Airport Express".
+    // Mapbox also sometimes ranks an unrelated place first ("MetLife Stadium"
+    // → Barclays Center, "Dumbo, Brooklyn" → Brooklyn Flea), so when the top
+    // result is in NYC, take the NYC result matching the most query words.
+    const typedName = normalizeName(stripLocalitySuffix(address));
+    const nycFeatures = features.filter(isFeatureInNYC);
+    const chosen = isFeatureInNYC(features[0])
+        ? pickBestWordMatch(typedName, nycFeatures)
+        : nycFeatures.find(f => normalizeName(f.properties.name) === typedName);
 
-    if (!validFeature) {
+    if (!chosen) {
         throw new Error(`"${address}" is outside our service area. Please enter an address in NYC (Manhattan, Brooklyn, Queens, the Bronx, or Staten Island).`);
     }
 
-    const [lon, lat] = validFeature.center;
+    const [lon, lat] = chosen.center;
     return {
         lon,
         lat,
-        name: validFeature.place_name
+        name: chosen.place_name
     };
+}
+
+function normalizeName(name) {
+    return (name || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+const GENERIC_PLACE_WORDS = new Set([
+    'the', 'and', 'new', 'york', 'street', 'ave', 'avenue', 'stadium', 'park', 'center', 'centre',
+    'station', 'airport', 'bridge', 'museum', 'university', 'mall', 'terminal', 'square', 'plaza',
+    'building', 'bldg', 'hotel'
+]);
+
+const distinctiveWords = text => normalizeName(text).split(' ')
+    .filter(w => w.length >= 3 && !GENERIC_PLACE_WORDS.has(w));
+
+/**
+ * How many distinctive query words appear in the candidate text, either as
+ * a word (4-letter prefix, so "Barclay Centre" ↔ "Barclays Center" and
+ * "Met" ↔ "Metropolitan") or as an acronym ("MoMA" ↔ "Museum of Modern Art").
+ */
+function countSharedWords(queryWords, candidate) {
+    const candidateWords = distinctiveWords(candidate);
+    const initials = normalizeName(candidate).split(' ').map(w => w[0]).join('');
+    return queryWords.filter(q =>
+        candidateWords.some(w => w.startsWith(q.slice(0, 4))) || initials.includes(q)
+    ).length;
+}
+
+/**
+ * Keep the top result if it matches every distinctive query word; otherwise
+ * take the result matching the most, preferring shorter names on ties
+ * ("Manhattan Lower East Side" over "SERVPRO of Lower East Side Manhattan").
+ * Returns undefined if nothing matches any word.
+ */
+function pickBestWordMatch(typedName, candidates) {
+    const queryWords = distinctiveWords(typedName);
+    if (queryWords.length === 0) return candidates[0]; // nothing distinctive to compare (e.g. "1 W St")
+
+    const scored = candidates.map(f => ({
+        f,
+        matches: countSharedWords(queryWords, `${f.properties.name} ${f.place_name}`),
+        nameLength: normalizeName(f.properties.name).split(' ').length
+    }));
+    if (scored[0].matches === queryWords.length) return scored[0].f;
+
+    const best = scored
+        .filter(s => s.matches > 0)
+        .sort((a, b) => b.matches - a.matches || a.nameLength - b.nameLength)[0];
+    return best?.f;
+}
+
+/**
+ * Prefer Mapbox's own city label when it has one. The borough polygons are
+ * land-only, so bridges/waterfront points ("Brooklyn Bridge") can fall
+ * outside them, while points on the water near Ellis Island can fall inside
+ * even when Mapbox says Jersey City.
+ */
+function isFeatureInNYC(feature) {
+    const place = feature.properties?.context?.place?.name;
+    if (place) return place === 'New York City';
+    const [lon, lat] = feature.center;
+    return isPointInNYC(lat, lon);
 }
 
 /**
