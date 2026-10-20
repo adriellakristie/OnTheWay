@@ -221,6 +221,10 @@ function pickBestWordMatch(typedName, candidates) {
     return best?.f;
 }
 
+// Mapbox labels NYC inconsistently: /forward says "New York City", but
+// /retrieve (autocomplete picks) says "New York" for Manhattan addresses.
+const NYC_PLACE_NAMES = new Set(['new york city', 'new york', 'manhattan', 'brooklyn', 'queens', 'bronx', 'the bronx', 'staten island']);
+
 /**
  * Prefer Mapbox's own city label when it has one. The borough polygons are
  * land-only, so bridges/waterfront points ("Brooklyn Bridge") can fall
@@ -229,7 +233,7 @@ function pickBestWordMatch(typedName, candidates) {
  */
 function isFeatureInNYC(feature) {
     const place = feature.properties?.context?.place?.name;
-    if (place) return place === 'New York City';
+    if (place) return NYC_PLACE_NAMES.has(place.toLowerCase());
     const [lon, lat] = feature.center;
     return isPointInNYC(lat, lon);
 }
