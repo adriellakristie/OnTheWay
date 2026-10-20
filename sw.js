@@ -5,7 +5,7 @@
 // - Live data (Mapbox APIs, map tiles, OpenStreetMap): never cached here —
 //   routes and restaurants must be fresh, and Mapbox's terms restrict caching.
 // Bump CACHE_VERSION when the list of app files changes.
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v2';
 const APP_CACHE = `ontheway-app-${CACHE_VERSION}`;
 const LIB_CACHE = `ontheway-libs-${CACHE_VERSION}`;
 
@@ -17,6 +17,7 @@ const APP_SHELL = [
     '/intro.css',
     '/app.js',
     '/js/config.js',
+    '/js/trip-options.js',
     '/js/nyc-borough-geojson.js',
     '/js/borough-utils.js',
     '/js/mapbox-api.js',

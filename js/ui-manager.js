@@ -1,4 +1,36 @@
 // UI utilities
+// Depends on: js/trip-options.js
+
+/**
+ * Travel-mode icons in the style of the runner logo: flat silhouettes,
+ * round heads and wheels, chunky limbs with rounded ends, one colour
+ * (currentColor, so they follow the button's text colour).
+ */
+const MODE_ICONS = {
+    driving: `<svg viewBox="0 0 24 24" class="mode-svg" aria-hidden="true">
+        <path fill="currentColor" d="M7.2 5.5h9.6c.9 0 1.7.6 2 1.4l1.4 3.8c1.1.3 1.8 1.3 1.8 2.4v2.7c0 .9-.7 1.6-1.6 1.6H3.6c-.9 0-1.6-.7-1.6-1.6v-2.7c0-1.1.7-2.1 1.8-2.4l1.4-3.8c.3-.8 1.1-1.4 2-1.4zm.4 2.3-1 2.8h10.8l-1-2.8z"/>
+        <circle fill="currentColor" cx="7" cy="18.4" r="2.3"/>
+        <circle fill="currentColor" cx="17" cy="18.4" r="2.3"/>
+    </svg>`,
+    walking: `<svg viewBox="0 0 24 24" class="mode-svg" aria-hidden="true">
+        <circle fill="currentColor" cx="13.4" cy="3.6" r="2.4"/>
+        <g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12.6 8.2 11 14.6"/>
+            <path d="M12.4 9.2 15.6 12"/>
+            <path d="M12.2 9.2 8.6 11.6"/>
+            <path d="M11 14.6 13.8 17.4 13.6 21.2"/>
+            <path d="M11 14.6 9.2 21"/>
+        </g>
+    </svg>`,
+    cycling: `<svg viewBox="0 0 24 24" class="mode-svg" aria-hidden="true">
+        <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="5.6" cy="16" r="3.6" stroke-width="2.4"/>
+            <circle cx="18.4" cy="16" r="3.6" stroke-width="2.4"/>
+            <path d="M5.6 16 9.6 9.4H16M11.6 16 9.6 9.4M11.6 16 16 9.4 18.4 16M11.6 16H5.6" stroke-width="2.2"/>
+            <path d="M8 7.4h3.2M16 9.4l-1-3h2.4" stroke-width="2.4"/>
+        </g>
+    </svg>`
+};
 
 class UIManager {
     constructor() {
@@ -40,18 +72,189 @@ class UIManager {
     }
     
     /**
-     * Display route information
+     * Car / Walk / Bike toggle in the header.
      */
-    displayRouteInfo(route) {
-        const minutes = Math.round(route.duration / 60);
-        const miles = (route.distance / 1609.34).toFixed(1);
+    renderModeToggle(container, activeMode) {
+        container.innerHTML = Object.entries(TRAVEL_MODES).map(([key, mode]) => `
+            <button type="button" class="mode-btn" data-mode="${key}" role="radio"
+                    aria-checked="${key === activeMode}" title="${mode.label}">
+                <span class="mode-icon">${MODE_ICONS[key]}</span>
+                <span class="mode-label">${mode.label}</span>
+            </button>
+        `).join('');
+    }
+    
+    /** "[bike icon] 32 min · 6.6 mi by bike" */
+    describeTrip(trip) {
+        const mode = TRAVEL_MODES[trip.mode];
+        const miles = (trip.route.distance / 1609.34).toFixed(1);
+        const by = { driving: 'by car', walking: 'on foot', cycling: 'by bike' }[trip.mode];
+        return `<span class="trip-mode-icon">${MODE_ICONS[trip.mode]}</span><strong>${formatDuration(trip.route.duration)}</strong> · ${miles} mi ${by}`;
+    }
+    
+    /**
+     * Step 2 panel: when to eat + what you're craving.
+     */
+    renderTripOptions(trip, selection) {
+        const segments = Object.entries(TRIP_SEGMENTS).map(([key, seg]) => `
+            <button type="button" class="segment-btn" data-segment="${key}" role="radio" aria-checked="${key === selection.segment}">
+                <span class="segment-label">${seg.label}</span>
+                <span class="segment-time">${describeSegmentTime(key, trip.route.duration)}</span>
+            </button>
+        `).join('');
+        
+        const anything = selection.cuisines.length === 0;
+        const chips = [
+            `<button type="button" class="chip" data-cuisine="" aria-pressed="${anything}">Anything</button>`,
+            ...CUISINE_GROUPS.map(g => `
+                <button type="button" class="chip" data-cuisine="${g.id}" aria-pressed="${selection.cuisines.includes(g.id)}">${g.label}</button>
+            `)
+        ].join('');
         
         return `
-            <div>Original route: ${minutes} min, ${miles} mi</div>
-            <div style="font-size: 12px; color: rgba(88, 44, 57, 0.6); margin-top: 5px;">
-                Ordered from start to destination
+            <div class="sidebar-header">
+                <h2>Your trip</h2>
+                <div class="trip-summary">${this.describeTrip(trip)}</div>
+            </div>
+            <h3 class="option-heading">When do you want to eat?</h3>
+            <div class="segment-options" role="radiogroup" aria-label="When do you want to eat?">${segments}</div>
+            <h3 class="option-heading">What are you craving? <span class="option-hint">Pick as many as you like</span></h3>
+            <div class="cuisine-chips" role="group" aria-label="Cuisines">${chips}</div>
+            <div class="find-food-bar">
+                <button type="button" id="findFoodBtn" class="primary-btn">Find food</button>
             </div>
         `;
+    }
+    
+    /**
+     * Join neighbouring selected cuisine chips with a pinched "neck", so a
+     * multi-selection reads as one connected group: sideways between chips
+     * next to each other in a row, and vertically between rows where chips
+     * overlap. Drawn as SVG shapes behind the chips (their fill matches the
+     * selected chip), so it adapts to any wrapping or screen width.
+     * Call after the chips are laid out (rendered and visible).
+     */
+    drawChipConnections(container) {
+        if (!container) return;
+        container.querySelectorAll('.chip-link').forEach(el => el.remove());
+        if (!container.offsetParent) return; // hidden — nothing laid out yet
+        
+        const chips = [...container.querySelectorAll('.chip')].map(el => ({
+            el,
+            selected: el.getAttribute('aria-pressed') === 'true',
+            left: el.offsetLeft,
+            top: el.offsetTop,
+            right: el.offsetLeft + el.offsetWidth,
+            bottom: el.offsetTop + el.offsetHeight,
+            height: el.offsetHeight
+        }));
+        const fill = getComputedStyle(container.querySelector('.chip[aria-pressed="true"]') || container).backgroundColor;
+        const links = [];
+        
+        chips.forEach((a, i) => {
+            if (!a.selected) return;
+            // Sideways: the next chip in the same row
+            const next = chips[i + 1];
+            if (next && next.selected && next.top === a.top) {
+                links.push({ axis: 'x', from: a.right, to: next.left, center: a.top + a.height / 2, thickness: a.height });
+            }
+            // Vertically: selected chips in the row directly below that overlap this one
+            const rowBelowTop = Math.min(...chips.filter(c => c.top > a.top).map(c => c.top));
+            chips.filter(b => b.selected && b.top === rowBelowTop).forEach(b => {
+                const overlapLeft = Math.max(a.left, b.left) + a.height / 2; // keep clear of the rounded ends
+                const overlapRight = Math.min(a.right, b.right) - a.height / 2;
+                if (overlapRight - overlapLeft < a.height * 0.6) return;
+                links.push({ axis: 'y', from: a.bottom, to: b.top, center: (overlapLeft + overlapRight) / 2, thickness: Math.min(overlapRight - overlapLeft, a.height * 1.6) });
+            });
+        });
+        
+        links.forEach(link => container.appendChild(this.createChipLink(link, fill)));
+    }
+    
+    /**
+     * One neck, tucked a few px behind each chip and pinched in the middle
+     * of the gap.
+     *  - Vertical (between rows): tucks into the chips' flat top/bottom
+     *    edges, so its ends can be square.
+     *  - Sideways (between pill ends): tucks into a ROUNDED end, so its ends
+     *    are only as tall as the pill is at that depth — otherwise square
+     *    corners poke out above and below the curve.
+     */
+    createChipLink({ axis, from, to, center, thickness }, fill) {
+        // px hidden behind each chip so the join is seamless. Sideways necks
+        // tuck in less, which also keeps them low (see endHeight below).
+        const tuck = axis === 'y' ? 6 : 4;
+        const length = Math.max(0, to - from) + tuck * 2;
+        const ns = 'http://www.w3.org/2000/svg';
+        const svg = document.createElementNS(ns, 'svg');
+        svg.setAttribute('class', 'chip-link');
+        svg.setAttribute('data-axis', axis);
+        svg.setAttribute('aria-hidden', 'true');
+        const path = document.createElementNS(ns, 'path');
+        path.setAttribute('fill', fill);
+        
+        if (axis === 'y') {
+            const w = thickness, h = length, mid = h / 2;
+            const curve = thickness * 0.44; // each side curves in ~22% of the width
+            path.setAttribute('d', `M0,0 H${w} V${tuck} Q${w - curve},${mid} ${w},${h - tuck} V${h} H0 V${h - tuck} Q${curve},${mid} 0,${tuck} Z`);
+            svg.setAttribute('width', w);
+            svg.setAttribute('height', h);
+            svg.style.left = `${center - w / 2}px`;
+            svg.style.top = `${from - tuck}px`;
+            svg.appendChild(path);
+        } else {
+            // Height of the pill's semicircular end at `tuck` px in from its tip
+            const r = thickness / 2;
+            const endHeight = 2 * Math.sqrt(r * r - (r - tuck) * (r - tuck));
+            const narrowest = thickness * 0.3;
+            const curve = endHeight - narrowest; // quadratic control offset (curve depth = half)
+            const w = length, h = endHeight, mid = w / 2;
+            path.setAttribute('d', `M0,0 Q${mid},${curve} ${w},0 V${h} Q${mid},${h - curve} 0,${h} Z`);
+            svg.setAttribute('width', w);
+            svg.setAttribute('height', h);
+            svg.style.left = `${from - tuck}px`;
+            svg.style.top = `${center - h / 2}px`;
+            svg.appendChild(path);
+        }
+        return svg;
+    }
+    
+    /** "Mexican, Pizza" or "Food" */
+    describeCuisines(selection) {
+        return selection.cuisines.length
+            ? CUISINE_GROUPS.filter(g => selection.cuisines.includes(g.id)).map(g => g.label).join(', ')
+            : 'Food';
+    }
+    
+    /** Loading message, e.g. "Finding Mexican near the beginning of your trip..." */
+    describeSearch(selection) {
+        const where = selection.segment === 'anytime'
+            ? 'along your trip'
+            : `near the ${TRIP_SEGMENTS[selection.segment].label.toLowerCase()} of your trip`;
+        const what = selection.cuisines.length ? this.describeCuisines(selection) : 'food';
+        return `Finding ${what} ${where}...`;
+    }
+    
+    /**
+     * Results header: what was searched + the trip.
+     */
+    displayResultsSummary(trip, selection, count) {
+        const when = selection.segment === 'anytime'
+            ? 'Anytime'
+            : `${TRIP_SEGMENTS[selection.segment].label} · ${describeSegmentTime(selection.segment, trip.route.duration)}`;
+        return `
+            <div class="results-filters">${this.escapeHtml(this.describeCuisines(selection))} · ${when}</div>
+            <div class="trip-summary">${this.describeTrip(trip)}</div>
+            <div class="results-note">${count ? 'Ordered from start to destination' : ''}</div>
+        `;
+    }
+    
+    describeNoResults(selection, mode) {
+        const what = selection.cuisines.length ? this.describeCuisines(selection) : 'food';
+        const where = selection.segment === 'anytime'
+            ? 'along this trip'
+            : `near the ${TRIP_SEGMENTS[selection.segment].label.toLowerCase()} of this trip`;
+        return `No ${what} found ${where} within a ${mode.maxDetourMinutes}-min detour. Tap “Change” to try another time or cuisine.`;
     }
     
     /**
@@ -65,14 +268,20 @@ class UIManager {
             ? 'On the way!' 
             : `+${option.detourMinutes} min detour`;
         
+        const tags = [
+            option.cuisineLabel ? `<span class="food-tag">${this.escapeHtml(option.cuisineLabel)}</span>` : '',
+            `<span class="food-tag food-tag-time">~${option.minutesIntoTrip} min in</span>`
+        ].join('');
+        
         return `
             <div class="food-item" data-index="${index}">
                 <div class="food-item-content">
                     <div class="food-number">#${index}</div>
                     <div class="food-name">${this.escapeHtml(option.name)}</div>
                     <div class="food-address">${this.escapeHtml(option.address)}</div>
-                    <div class="detour-cost ${detourClass}">
-                        ${detourText}
+                    <div class="food-meta">
+                        <span class="detour-cost ${detourClass}">${detourText}</span>
+                        ${tags}
                     </div>
                 </div>
             </div>
@@ -103,6 +312,7 @@ class UIManager {
     createPopupContent(option) {
         return `
             <strong>${this.escapeHtml(option.name)}</strong><br>
+            ${option.cuisineLabel ? `<small>${this.escapeHtml(option.cuisineLabel)} · ~${option.minutesIntoTrip} min in</small><br>` : ''}
             <small>${this.escapeHtml(option.address)}</small><br>
             <strong style="color: #99a631">
                 ${option.detourMinutes === 0 ? 'On the way!' : `+${option.detourMinutes} min`}

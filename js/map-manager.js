@@ -1,5 +1,5 @@
 // Map management utilities
-// Depends on: js/borough-utils.js (NYC_SERVICE_BBOX)
+// Depends on: js/borough-utils.js (NYC_SERVICE_BBOX), turf.js
 
 class MapManager {
     constructor(containerId, token, config) {
@@ -82,26 +82,31 @@ class MapManager {
     }
     
     /**
-     * Clear all markers from the map
+     * Clear markers from the map — all of them, or just one group
+     * (e.g. 'food', keeping the start/end pins).
      */
-    clearMarkers() {
-        this.markers.forEach(marker => marker.remove());
-        this.markers = [];
+    clearMarkers(group = null) {
+        this.markers = this.markers.filter(({ marker, group: markerGroup }) => {
+            if (group && markerGroup !== group) return true;
+            marker.remove();
+            return false;
+        });
     }
     
     /**
-     * Add a marker to the map
+     * Add a marker to the map. options.group tags it for clearMarkers(group).
      */
     addMarker(lon, lat, options = {}) {
-        const marker = new mapboxgl.Marker(options)
+        const { group = 'trip', popup, ...markerOptions } = options;
+        const marker = new mapboxgl.Marker(markerOptions)
             .setLngLat([lon, lat]);
         
-        if (options.popup) {
-            marker.setPopup(options.popup);
+        if (popup) {
+            marker.setPopup(popup);
         }
         
         marker.addTo(this.map);
-        this.markers.push(marker);
+        this.markers.push({ marker, group });
         
         return marker;
     }
@@ -110,13 +115,8 @@ class MapManager {
      * Display a route on the map
      */
     displayRoute(route, routeId = 'route') {
-        // Remove existing route
-        if (this.map.getLayer(routeId)) {
-            this.map.removeLayer(routeId);
-        }
-        if (this.map.getSource(routeId)) {
-            this.map.removeSource(routeId);
-        }
+        // Remove existing route (and the old route's highlight / search circles)
+        this.clearRoute();
         
         // Add new route
         this.map.addSource(routeId, {
@@ -142,6 +142,41 @@ class MapManager {
                 'line-opacity': 0.9
             }
         });
+    }
+    
+    removeLayerAndSource(id) {
+        if (this.map.getLayer(id)) this.map.removeLayer(id);
+        if (this.map.getSource(id)) this.map.removeSource(id);
+    }
+    
+    /**
+     * Remove the route, its highlighted segment and the search circles.
+     */
+    clearRoute() {
+        ['route-segment', 'route', 'search-circles'].forEach(id => this.removeLayerAndSource(id));
+    }
+    
+    /**
+     * Highlight the part of the route the user wants to eat on, e.g. the
+     * first third for "Beginning". The whole route isn't highlighted.
+     */
+    highlightRouteSegment(routeLine, routeLengthKm, [lo, hi]) {
+        this.removeLayerAndSource('route-segment');
+        if (lo === 0 && hi === 1) return;
+        
+        const segment = turf.lineSliceAlong(routeLine, lo * routeLengthKm, hi * routeLengthKm, { units: 'kilometers' });
+        this.map.addSource('route-segment', { type: 'geojson', data: segment });
+        this.map.addLayer({
+            id: 'route-segment',
+            type: 'line',
+            source: 'route-segment',
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: {
+                'line-color': '#99a631',
+                'line-width': 9,
+                'line-opacity': 0.85
+            }
+        }, this.map.getLayer('route') ? 'route' : undefined); // under the route line, so it reads as a glow
     }
     
     /**

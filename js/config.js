@@ -12,11 +12,10 @@ const CONFIG = {
     AUTOCOMPLETE_TYPES: 'poi,address,place,locality,neighborhood,postcode',
     FUZZY_MATCH: true, // Allow fuzzy matching for better international support
     // Restaurant search settings
-    USE_MULTIPLE_SOURCES: true, // Use multiple APIs for more restaurant data
-    SEARCH_RADIUS: 1500, // Search radius in meters (1.5km) - increased for better coverage
+    // (search radius, how far off the route counts as "on the way", and max
+    // detour are per travel mode — see TRAVEL_MODES in js/trip-options.js)
     MAX_DETOUR_CANDIDATES: 45, // Each candidate costs one Directions request
-    // Route-matching settings
-    MAX_DISTANCE_FROM_ROUTE_KM: 0.5 // How far off the actual route a restaurant can be and still count as "on the way"
+    MAX_CATEGORY_SEARCHES: 40 // Mapbox requests per search (points × cuisine categories)
 };
 
 // Note: CONFIG.MAPBOX_TOKEN geocoding/search area restriction now lives in

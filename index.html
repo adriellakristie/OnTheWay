@@ -52,9 +52,11 @@
                 </div>
             </div>
 
+            <div id="modeToggle" class="mode-toggle" role="radiogroup" aria-label="How are you getting there?"></div>
+
             <button id="findBtn">
                 <img src="logo-burger.png" alt="" class="btn-icon">
-                Find Food
+                Plan trip
             </button>
         </div>
     </div>
@@ -62,17 +64,27 @@
     <div class="map-container">
         <div id="map"></div>
         <div id="sidebar" class="sidebar">
-            <div class="sidebar-header">
-                <h2>Food Options</h2>
-                <div class="route-info" id="routeInfo"></div>
-            </div>
-            <div class="food-list" id="foodList"></div>
+            <!-- Step 2: when to eat + cuisines (rendered by UIManager.renderTripOptions) -->
+            <section id="tripOptions" class="trip-options"></section>
+
+            <!-- Step 3: results -->
+            <section id="results" hidden>
+                <div class="sidebar-header">
+                    <div class="results-title-row">
+                        <h2>Food Options</h2>
+                        <button type="button" id="changeFiltersBtn" class="link-btn">Change</button>
+                    </div>
+                    <div class="route-info" id="routeInfo"></div>
+                </div>
+                <div class="food-list" id="foodList"></div>
+            </section>
         </div>
     </div>
 
     <script src='https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.js'></script>
     <script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
     <script src="js/config.js"></script>
+    <script src="js/trip-options.js"></script>
     <script src="js/nyc-borough-geojson.js"></script>
     <script src="js/borough-utils.js"></script>
     <script src="js/mapbox-api.js"></script>

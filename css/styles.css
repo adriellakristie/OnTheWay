@@ -266,7 +266,9 @@ body {
     background: var(--color-cream);
     border-radius: 22px;
     box-shadow: 0 16px 40px rgba(0, 0, 0, 0.25);
-    padding: 22px;
+    --panel-pad-x: 22px;
+    --panel-pad-bottom: 22px;
+    padding: 22px var(--panel-pad-x) var(--panel-pad-bottom);
     overflow-y: auto;
     transform: translateX(120%);
     opacity: 0;
@@ -412,6 +414,298 @@ body {
     color: var(--color-cream);
     border: 2px solid var(--color-olive);
 }
+/* ---------- Travel mode toggle (header) ---------- */
+
+.mode-toggle {
+    flex: 0 0 auto;
+    display: inline-flex;
+    background: rgba(249, 245, 231, 0.14);
+    border-radius: 999px;
+    padding: 4px;
+    gap: 2px;
+}
+
+.mode-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border: none;
+    background: transparent;
+    color: var(--color-cream);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    padding: 9px 14px;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease;
+}
+
+.mode-btn:hover {
+    background: rgba(249, 245, 231, 0.12);
+}
+
+.mode-icon {
+    display: inline-flex;
+}
+
+.mode-svg {
+    width: 20px;
+    height: 20px;
+    display: block;
+}
+
+.trip-mode-icon {
+    display: inline-flex;
+    vertical-align: -4px;
+    margin-right: 6px;
+    color: var(--color-olive-dark);
+}
+
+.trip-mode-icon .mode-svg {
+    width: 18px;
+    height: 18px;
+}
+
+.mode-btn[aria-checked="true"] {
+    background: var(--color-cream);
+    color: var(--color-maroon);
+}
+
+.mode-btn:focus-visible,
+.segment-btn:focus-visible,
+.chip:focus-visible,
+.primary-btn:focus-visible,
+.link-btn:focus-visible {
+    outline: 3px solid rgba(153, 166, 49, 0.7);
+    outline-offset: 2px;
+}
+
+/* ---------- Trip options (step 2) ---------- */
+
+.trip-summary {
+    color: rgba(88, 44, 57, 0.75);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.trip-summary strong {
+    color: var(--color-maroon);
+}
+
+.option-heading {
+    margin: 18px 0 10px;
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--color-maroon);
+}
+
+.option-hint {
+    font-weight: 600;
+    font-size: 12px;
+    color: rgba(88, 44, 57, 0.55);
+    margin-left: 4px;
+}
+
+.segment-options {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+}
+
+.segment-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    border: 2px solid rgba(88, 44, 57, 0.12);
+    background: #ffffff;
+    color: var(--color-maroon);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.segment-btn:hover {
+    border-color: rgba(153, 166, 49, 0.6);
+}
+
+.segment-btn[aria-checked="true"] {
+    border-color: var(--color-olive);
+    background: rgba(153, 166, 49, 0.14);
+}
+
+.segment-label {
+    font-weight: 800;
+    font-size: 14px;
+}
+
+.segment-time {
+    font-size: 12px;
+    color: rgba(88, 44, 57, 0.65);
+}
+
+.cuisine-chips {
+    position: relative; /* anchors the .chip-link connectors */
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px 10px; /* room for the connectors between selected chips (rows get the taller neck) */
+}
+
+/* Selected chips sit above the connectors that join them */
+.chip {
+    position: relative;
+    z-index: 1;
+}
+
+/* No fade-in: it can stall part-way (seen in headless Chrome), leaving a
+   pale connector, and the chip itself changes colour instantly anyway. */
+.chip-link {
+    position: absolute;
+    z-index: 0;
+    pointer-events: none;
+    overflow: visible;
+}
+
+/* "×" on selected cuisines (not on "Anything") — tap again to remove */
+.chip[aria-pressed="true"]:not([data-cuisine=""])::after {
+    content: '×';
+    display: inline-block;
+    margin-left: 6px;
+    font-weight: 600;
+    font-size: 1.1em;
+    line-height: 1;
+    opacity: 0.85;
+}
+
+.chip {
+    border: 1.5px solid rgba(88, 44, 57, 0.18);
+    background: #ffffff;
+    color: var(--color-maroon);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    padding: 7px 13px;
+    border-radius: 999px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.chip:hover {
+    border-color: var(--color-olive);
+}
+
+.chip[aria-pressed="true"] {
+    background: var(--color-maroon);
+    border-color: var(--color-maroon);
+    color: var(--color-cream);
+}
+
+/* Pinned to the bottom of the panel, always above the options (chips are
+   z-index 1 so their connectors can sit behind them). Spans the panel edge
+   to edge and down through its bottom padding (sticky stops at the padding
+   edge, hence the negative `bottom`), on a solid panel background so
+   nothing shows behind or below the button. */
+.find-food-bar {
+    position: sticky;
+    bottom: calc(-1 * var(--panel-pad-bottom));
+    z-index: 2;
+    margin: 18px calc(-1 * var(--panel-pad-x)) calc(-1 * var(--panel-pad-bottom));
+    padding: 12px var(--panel-pad-x) var(--panel-pad-bottom);
+    background: var(--color-cream);
+}
+
+.primary-btn {
+    width: 100%;
+    border: none;
+    background: var(--color-olive);
+    color: var(--color-cream);
+    font-family: inherit;
+    font-size: 16px;
+    font-weight: 800;
+    padding: 13px 20px;
+    border-radius: 999px;
+    cursor: pointer;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+    transition: background 0.15s ease;
+}
+
+.primary-btn:hover:not(:disabled) {
+    background: var(--color-olive-dark);
+}
+
+.primary-btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+/* ---------- Results (step 3) ---------- */
+
+.results-title-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.link-btn {
+    border: none;
+    background: none;
+    color: var(--color-olive-dark);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 800;
+    cursor: pointer;
+    padding: 4px 2px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.results-filters {
+    font-weight: 800;
+    color: var(--color-maroon);
+    font-size: 14px;
+    margin-bottom: 2px;
+}
+
+.results-note {
+    font-size: 12px;
+    color: rgba(88, 44, 57, 0.6);
+    margin-top: 4px;
+}
+
+.food-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    margin-left: 30px;
+}
+
+.food-meta .detour-cost {
+    margin: 0;
+}
+
+.food-tag {
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--color-cream);
+    color: rgba(88, 44, 57, 0.8);
+}
+
+.food-tag-time {
+    background: transparent;
+    padding-left: 2px;
+    color: rgba(88, 44, 57, 0.6);
+}
+
 /* ---------- Phones / installed app ---------- */
 
 /* Keep content clear of the notch and home bar when running full-screen
@@ -483,7 +777,9 @@ body {
         max-width: none;
         max-height: 48%;
         border-radius: 22px 22px 0 0;
-        padding: 10px 16px max(16px, env(safe-area-inset-bottom));
+        --panel-pad-x: 16px;
+        --panel-pad-bottom: max(16px, env(safe-area-inset-bottom));
+        padding: 10px var(--panel-pad-x) var(--panel-pad-bottom);
         transform: translateY(105%);
         -webkit-overflow-scrolling: touch;
         overscroll-behavior: contain;
@@ -524,5 +820,64 @@ body {
         text-align: center;
         white-space: normal;
         border-radius: 18px;
+    }
+
+    .mode-toggle {
+        display: flex;
+    }
+
+    .mode-btn {
+        flex: 1 1 0;
+        justify-content: center;
+        padding: 8px 10px;
+        font-size: 15px;
+    }
+
+    /* One swipeable row of chips keeps the sheet short */
+    .cuisine-chips {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        margin: 0 -16px;
+        padding: 0 16px 4px;
+        scrollbar-width: none;
+    }
+
+    .cuisine-chips::-webkit-scrollbar {
+        display: none;
+    }
+
+    .chip {
+        font-size: 14px;
+        padding: 9px 14px;
+    }
+
+    .option-heading {
+        margin: 14px 0 8px;
+    }
+
+    /* Choosing when/what: the sheet may grow to fit its options (the map
+       only needs to show the route here); results go back to 48%. */
+    .sidebar:has(#tripOptions:not([hidden])) {
+        max-height: 70%;
+    }
+
+    /* Beginning / Middle / End / Anytime in one row */
+    .segment-options {
+        grid-template-columns: repeat(4, 1fr);
+        gap: 6px;
+    }
+
+    .segment-btn {
+        padding: 8px 8px;
+        border-radius: 12px;
+    }
+
+    .segment-label {
+        font-size: 13px;
+    }
+
+    .segment-time {
+        font-size: 11px;
+        line-height: 1.25;
     }
 }

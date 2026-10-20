@@ -40,10 +40,10 @@ function toLegacyFeatureShape(searchBoxFeature) {
  * Does NOT return coordinates — call retrievePlace() with the chosen
  * suggestion's mapbox_id to get those.
  *
- * Note: /suggest results aren't filtered by isPointInNYC here, since they
- * don't carry coordinates yet — the `bbox` param below is Mapbox's own
- * server-side bias, and the real geometry check happens in retrievePlace()
- * once we actually have coordinates.
+ * /suggest results don't carry coordinates yet, so they're filtered by
+ * their city/state labels instead (isSuggestionInNYC) — users never see a
+ * suggestion they can't use. retrievePlace() still does the full check once
+ * coordinates exist.
  */
 async function suggestPlaces(query, sessionToken, token, { proximity } = {}) {
     const params = new URLSearchParams({
@@ -62,7 +62,23 @@ async function suggestPlaces(query, sessionToken, token, { proximity } = {}) {
     }
 
     const data = await response.json();
-    return data.suggestions || [];
+    return (data.suggestions || []).filter(isSuggestionInNYC);
+}
+
+/**
+ * Drop suggestions that are clearly outside NYC, using the labels /suggest
+ * provides: a non-NY state (Hoboken, Newark), a non-NYC city (Yonkers,
+ * Valley Stream — and Jersey City, which Mapbox sometimes tags as NY), or a
+ * chain "brand"/"category" entry that isn't a single routable place.
+ * Unlabelled suggestions are kept; retrievePlace() checks them on tap.
+ */
+function isSuggestionInNYC(suggestion) {
+    if (['brand', 'category'].includes(suggestion.feature_type)) return false;
+    const region = suggestion.context?.region?.region_code;
+    if (region && region !== 'NY') return false;
+    const place = suggestion.context?.place?.name;
+    if (place && !NYC_PLACE_NAMES.has(place.toLowerCase())) return false;
+    return true;
 }
 
 /**
@@ -239,58 +255,32 @@ function isFeatureInNYC(feature) {
 }
 
 /**
- * Get route between two points using Mapbox Directions API
- * Tries multiple profiles: driving, cycling, walking (for areas without driving data)
+ * Route between points with Mapbox Directions, using the travel mode the
+ * user picked ('driving' | 'walking' | 'cycling'). No silent fallback to
+ * another mode — a walking route quietly becoming a driving one would make
+ * every time and detour wrong. Returns the route, or null if none exists.
  */
-async function getRoute(start, end, token) {
-    const profiles = ['driving', 'cycling', 'walking'];
+async function fetchDirections(points, profile, token) {
+    const coords = points.map(p => `${p.lon},${p.lat}`).join(';');
+    const url = `https://api.mapbox.com/directions/v5/mapbox/${profile}/${coords}?geometries=geojson&access_token=${token}`;
 
-    for (const profile of profiles) {
-        const url = `https://api.mapbox.com/directions/v5/mapbox/${profile}/${start.lon},${start.lat};${end.lon},${end.lat}?geometries=geojson&access_token=${token}`;
+    const response = await fetch(url);
+    if (!response.ok) return null;
 
-        const response = await fetch(url);
-
-        if (!response.ok) {
-            continue; // Try next profile
-        }
-
-        const data = await response.json();
-
-        if (data.routes && data.routes.length > 0) {
-            if (profile !== 'driving') {
-                console.log(`ℹ️  Note: Using ${profile} route (driving not available in this area)`);
-            }
-            return data.routes[0];
-        }
-    }
-
-    throw new Error('No route found (tried driving, cycling, and walking)');
+    const data = await response.json();
+    return data.routes?.[0] || null;
 }
 
-/**
- * Get route with a waypoint using Mapbox Directions API
- * Tries multiple profiles: driving, cycling, walking (for areas without driving data)
- */
-async function getRouteWithStop(start, waypoint, end, token) {
-    const profiles = ['driving', 'cycling', 'walking'];
-
-    for (const profile of profiles) {
-        const url = `https://api.mapbox.com/directions/v5/mapbox/${profile}/${start.lon},${start.lat};${waypoint.lon},${waypoint.lat};${end.lon},${end.lat}?geometries=geojson&access_token=${token}`;
-
-        const response = await fetch(url);
-
-        if (!response.ok) {
-            continue; // Try next profile
-        }
-
-        const data = await response.json();
-
-        if (data.routes && data.routes.length > 0) {
-            return data.routes[0];
-        }
+async function getRoute(start, end, token, profile = 'driving') {
+    const route = await fetchDirections([start, end], profile, token);
+    if (!route) {
+        throw new Error(`No ${profile === 'driving' ? 'driving' : profile === 'walking' ? 'walking' : 'biking'} route found between these places.`);
     }
+    return route;
+}
 
-    return null; // No route found
+async function getRouteWithStop(start, waypoint, end, token, profile = 'driving') {
+    return fetchDirections([start, waypoint, end], profile, token);
 }
 
 /**

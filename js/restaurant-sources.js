@@ -1,5 +1,6 @@
 // Restaurant data sources - Multiple APIs for comprehensive coverage
-// Depends on: js/borough-utils.js (NYC_SERVICE_BBOX), turf.js
+// Depends on: js/borough-utils.js (NYC_SERVICE_BBOX), js/trip-options.js
+// (placeMatchesCuisines), turf.js
 
 /**
  * Fetch restaurants from Foursquare API
@@ -150,7 +151,7 @@ function formatOSMAddress(tags, lat, lon) {
  * and bbox properly constrains it to the NYC service area.
  * Billed per request (not per session) — 25,000 free requests/month.
  */
-async function fetchMapboxRestaurants(lat, lon, token, radius = 2000) {
+async function fetchMapboxRestaurants(lat, lon, token, radius = 2000, categoryId = 'restaurant') {
     try {
         const params = new URLSearchParams({
             proximity: `${lon},${lat}`,
@@ -159,12 +160,12 @@ async function fetchMapboxRestaurants(lat, lon, token, radius = 2000) {
             access_token: token
         });
 
-        const url = `https://api.mapbox.com/search/searchbox/v1/category/restaurant?${params}`;
+        const url = `https://api.mapbox.com/search/searchbox/v1/category/${encodeURIComponent(categoryId)}?${params}`;
 
-        const response = await fetch(url);
+        const response = await fetchWithRetryOn429(url);
 
         if (!response.ok) {
-            throw new Error('Mapbox API request failed');
+            throw new Error(`Mapbox API request failed (${response.status})`);
         }
 
         const data = await response.json();
@@ -175,6 +176,8 @@ async function fetchMapboxRestaurants(lat, lon, token, radius = 2000) {
                 lat: place.geometry.coordinates[1],
                 lon: place.geometry.coordinates[0],
                 address: place.properties.full_address || place.properties.place_formatted || '',
+                // e.g. ["restaurant", "sushi_restaurant"] — used for cuisine labels/filters
+                categoryIds: place.properties.poi_category_ids || [categoryId],
                 source: 'mapbox'
             }))
             // The category endpoint biases by proximity/bbox but doesn't take
@@ -187,37 +190,71 @@ async function fetchMapboxRestaurants(lat, lon, token, radius = 2000) {
     }
 }
 
+const MAPBOX_CONCURRENT_REQUESTS = 6;
+
+/** Run async task functions with at most `limit` in flight; results keep task order. */
+async function runWithConcurrency(tasks, limit) {
+    const results = new Array(tasks.length);
+    let next = 0;
+    const worker = async () => {
+        while (next < tasks.length) {
+            const i = next++;
+            results[i] = await tasks[i]();
+        }
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, tasks.length) }, worker));
+    return results;
+}
+
+/** fetch() that waits and retries (up to twice) when rate-limited (HTTP 429). */
+async function fetchWithRetryOn429(url, options, retries = 2) {
+    for (let attempt = 0; ; attempt++) {
+        const response = await fetch(url, options);
+        if (response.status !== 429 || attempt >= retries) return response;
+        const retryAfterSeconds = Number(response.headers.get('Retry-After'));
+        await new Promise(resolve => setTimeout(resolve, retryAfterSeconds > 0 ? retryAfterSeconds * 1000 : 600 * (attempt + 1)));
+    }
+}
+
 /**
- * Gather restaurants from every source for a route and merge them.
- *  - Mapbox / Foursquare: radius searches at each sample point (their APIs
- *    are point-based).
- *  - OpenStreetMap: one query along the whole route line.
- * Returns { restaurants, stats } — stats records per-source counts and how
- * many records were merged, for logging/debugging.
+ * Gather restaurants from every source for a stretch of route and merge them.
+ *  - Mapbox: a category search per (sample point × category) — e.g. sushi
+ *    and ramen for "Japanese", plain "restaurant" when any cuisine is fine.
+ *  - Foursquare: radius search at each sample point (only if a key is set).
+ *  - OpenStreetMap: one query along the route line, then filtered by its
+ *    cuisine tags.
+ * After merging, only places matching the chosen cuisines are kept (a
+ * place counts if ANY source says it matches — e.g. Mapbox says
+ * "restaurant" but OSM says "cuisine=thai").
+ * Returns { restaurants, stats } for display and debugging.
  */
-async function fetchRestaurantsAlongRoute(searchPoints, routeCoordinates, token, pointRadius, routeRadius) {
-    const [osm, ...perPoint] = await Promise.all([
+async function fetchRestaurantsAlongRoute({ searchPoints, routeCoordinates, token, pointRadius, routeRadius, categoryIds, cuisineIds = [] }) {
+    // Mapbox rate-limits bursts: firing ~40 category searches at once got
+    // most of them a 429, so run a few at a time.
+    const mapboxTasks = searchPoints.flatMap(p => categoryIds.map(c => () => fetchMapboxRestaurants(p.lat, p.lon, token, pointRadius, c)));
+    const [osm, mapboxPerTask, foursquarePerPoint] = await Promise.all([
         fetchOverpassAlongRoute(routeCoordinates, routeRadius),
-        ...searchPoints.map(p => Promise.all([
-            fetchMapboxRestaurants(p.lat, p.lon, token, pointRadius),
-            fetchFoursquareRestaurants(p.lat, p.lon, pointRadius)
-        ]))
+        runWithConcurrency(mapboxTasks, MAPBOX_CONCURRENT_REQUESTS),
+        Promise.all(searchPoints.map(p => fetchFoursquareRestaurants(p.lat, p.lon, pointRadius)))
     ]);
 
-    const mapboxResults = perPoint.flatMap(([mapbox]) => mapbox);
-    const foursquareResults = perPoint.flatMap(([, foursquare]) => foursquare);
+    const mapboxResults = mapboxPerTask.flat();
+    const foursquareResults = foursquarePerPoint.flat();
 
     // Merge order matters only for tie-breaks: richer-address sources first.
     const all = [...mapboxResults, ...foursquareResults, ...osm.restaurants];
-    const restaurants = mergeDuplicateRestaurants(all);
+    const merged = mergeDuplicateRestaurants(all);
+    const restaurants = merged.filter(r => placeMatchesCuisines(r, cuisineIds));
 
     const stats = {
+        mapboxCalls: searchPoints.length * categoryIds.length,
         mapbox: mapboxResults.length,
         foursquare: foursquareResults.length,
         openstreetmap: osm.restaurants.length,
         openstreetmapStatus: osm.status,
         beforeMerge: all.length,
-        afterMerge: restaurants.length,
+        afterMerge: merged.length,
+        matchingCuisine: restaurants.length,
         confirmedByMultipleSources: restaurants.filter(r => r.sources.length > 1).length
     };
     console.log('📊 Restaurant sources:', stats);
@@ -290,6 +327,7 @@ function mergeDuplicateRestaurants(restaurants) {
         if (!match.sources.includes(r.source)) match.sources.push(r.source);
         if (looksLikeCoordinates(match.address) && !looksLikeCoordinates(r.address)) match.address = r.address;
         match.cuisine = match.cuisine || r.cuisine;
+        match.categoryIds = [...new Set([...(match.categoryIds || []), ...(r.categoryIds || [])])];
         match.amenity = match.amenity || r.amenity;
         match.rating = match.rating ?? r.rating;
     }
