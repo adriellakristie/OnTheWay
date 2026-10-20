@@ -14,6 +14,7 @@ const CONFIG = {
     // Restaurant search settings
     USE_MULTIPLE_SOURCES: true, // Use multiple APIs for more restaurant data
     SEARCH_RADIUS: 1500, // Search radius in meters (1.5km) - increased for better coverage
+    MAX_DETOUR_CANDIDATES: 45, // Each candidate costs one Directions request
     // Route-matching settings
     MAX_DISTANCE_FROM_ROUTE_KM: 0.5 // How far off the actual route a restaurant can be and still count as "on the way"
 };

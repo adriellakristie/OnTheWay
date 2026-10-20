@@ -66,6 +66,37 @@ function pickSpreadAcrossRoute(options, limit) {
         .slice(0, limit);
 }
 
+// Per-source counts from the most recent search (for debugging/testing)
+let lastSourceStats = null;
+
+/**
+ * Choose which on-route restaurants get a (costly) detour calculation:
+ * split the route into segments and take turns picking from each, so every
+ * stretch of the route is represented. Within a segment, places confirmed
+ * by more than one source come first, then those closest to the road.
+ */
+function pickDetourCandidates(restaurants, limit, segments = 15) {
+    if (restaurants.length <= limit) return restaurants;
+
+    const bySegment = Array.from({ length: segments }, () => []);
+    restaurants.forEach(r => {
+        bySegment[Math.min(segments - 1, Math.floor(r.progressAlongRoute * segments))].push(r);
+    });
+    bySegment.forEach(seg => seg.sort((a, b) =>
+        (b.sources?.length || 1) - (a.sources?.length || 1) || a.distanceFromRouteKm - b.distanceFromRouteKm
+    ));
+
+    const picked = [];
+    for (let round = 0; picked.length < limit; round++) {
+        const before = picked.length;
+        for (const seg of bySegment) {
+            if (seg[round] && picked.length < limit) picked.push(seg[round]);
+        }
+        if (picked.length === before) break;
+    }
+    return picked;
+}
+
 // Get DOM elements
 const startInput = document.getElementById('start');
 const endInput = document.getElementById('end');
@@ -224,38 +255,21 @@ async function findFoodAlongRoute() {
     
     // Use multiple sources if enabled
     if (CONFIG.USE_MULTIPLE_SOURCES) {
-        // Search at each point along the route
-        for (let i = 0; i < searchPoints.length; i++) {
-            const point = searchPoints[i];
-            console.log(`\n🔍 Searching at point ${i + 1}/${searchPoints.length}...`);
-            
-            const restaurants = await fetchRestaurantsFromMultipleSources(
-                point.lat, 
-                point.lon, 
-                CONFIG.MAPBOX_TOKEN,
-                CONFIG.SEARCH_RADIUS || 1000 // Smaller radius since we're checking multiple points
-            );
-            
-            console.log(`   ✅ Found ${restaurants.length} restaurants at point ${i + 1}`);
-            
-            // Log first few restaurants from this point for debugging
-            if (restaurants.length > 0) {
-                console.log(`   Top 3 from this point:`);
-                restaurants.slice(0, 3).forEach((r, idx) => {
-                    console.log(`      ${idx + 1}. ${r.name} (${r.source}) - ${r.lat.toFixed(4)}, ${r.lon.toFixed(4)}`);
-                });
-            }
-            
-            allRestaurants = allRestaurants.concat(restaurants);
-        }
-        
-        console.log(`\n📊 Total restaurants before deduplication: ${allRestaurants.length}`);
-        
-        // Remove duplicates from multiple search points
-        allRestaurants = removeDuplicatesByProximity(allRestaurants, 50);
-        
-        console.log(`📊 After deduplication: ${allRestaurants.length} unique restaurants`);
-        
+        // Mapbox/Foursquare search around each sample point; OpenStreetMap
+        // searches along the whole route line. Results are merged across
+        // sources (same name + nearby = same place).
+        const { restaurants, stats } = await fetchRestaurantsAlongRoute(
+            searchPoints,
+            coordinates,
+            CONFIG.MAPBOX_TOKEN,
+            CONFIG.SEARCH_RADIUS || 1000,
+            (CONFIG.MAX_DISTANCE_FROM_ROUTE_KM || 0.5) * 1000
+        );
+        allRestaurants = restaurants;
+        lastSourceStats = stats;
+
+        console.log(`📊 ${stats.beforeMerge} records → ${stats.afterMerge} unique places (${stats.confirmedByMultipleSources} confirmed by 2+ sources)`);
+
     } else {
         // Fallback to Mapbox only at midpoint
         const midIndex = Math.floor(coordinates.length / 2);
@@ -302,12 +316,17 @@ async function findFoodAlongRoute() {
     const onRouteRestaurants = withRoutePosition.filter(r => r.distanceFromRouteKm <= maxDistanceKm);
     
     console.log(`🛣️  On-route (within ${maxDistanceKm}km of the path): ${onRouteRestaurants.length} restaurants`);
-    
-    console.log(`\n💰 Calculating detours for on-route restaurants...`);
-    
-    // Calculate detour cost for each on-route restaurant
+
+    // Each detour costs a Directions request, and OpenStreetMap alone can
+    // return hundreds of places along a Manhattan route — so only the best
+    // candidates (spread along the route) get a detour calculated.
+    const detourCandidates = pickDetourCandidates(onRouteRestaurants, CONFIG.MAX_DETOUR_CANDIDATES || 45);
+
+    console.log(`\n💰 Calculating detours for ${detourCandidates.length} candidates...`);
+
+    // Calculate detour cost for each candidate
     const foodOptions = await Promise.all(
-        onRouteRestaurants.map(async (restaurant) => {
+        detourCandidates.map(async (restaurant) => {
             const detourMinutes = await calculateDetour(restaurant.lon, restaurant.lat);
             
             return {
@@ -318,7 +337,9 @@ async function findFoodAlongRoute() {
                 detourMinutes,
                 distanceFromRouteKm: restaurant.distanceFromRouteKm,
                 progressAlongRoute: restaurant.progressAlongRoute,
-                source: restaurant.source || 'unknown'
+                source: restaurant.source || 'unknown',
+                sources: restaurant.sources || [restaurant.source || 'unknown'],
+                cuisine: restaurant.cuisine
             };
         })
     );

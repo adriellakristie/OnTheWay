@@ -1,5 +1,5 @@
 // Restaurant data sources - Multiple APIs for comprehensive coverage
-// Depends on: js/borough-utils.js (NYC_SERVICE_BBOX)
+// Depends on: js/borough-utils.js (NYC_SERVICE_BBOX), turf.js
 
 /**
  * Fetch restaurants from Foursquare API
@@ -45,80 +45,81 @@ async function fetchFoursquareRestaurants(lat, lon, radius = 2000) {
     }
 }
 
+// Public Overpass servers, tried in order. They're volunteer-run and
+// rate-limit by IP (shared networks like campus Wi-Fi get blocked often),
+// so one failing must not sink the search.
+const OVERPASS_ENDPOINTS = [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
+];
+const OVERPASS_TIMEOUT_MS = 12000;
+const OVERPASS_MAX_LINE_POINTS = 60;
+
 /**
- * Fetch restaurants from Overpass API (OpenStreetMap)
- * Completely free, no API key needed
+ * Fetch named food places from OpenStreetMap (Overpass API) within
+ * `radius` meters of the whole route line — ONE query per route, instead of
+ * a heavy query per sample point. Free, no API key.
+ * Returns { restaurants, status } where status says which server answered
+ * or why none did, so the failure isn't silent.
  */
-async function fetchOverpassRestaurants(lat, lon, radius = 2000) {
-    try {
-        console.log(`🔍 Searching OpenStreetMap at (${lat.toFixed(4)}, ${lon.toFixed(4)}) within ${radius}m`);
-        
-        const query = `
-            [out:json][timeout:25];
-            (
-                node["amenity"="restaurant"](around:${radius},${lat},${lon});
-                way["amenity"="restaurant"](around:${radius},${lat},${lon});
-                node["amenity"="fast_food"](around:${radius},${lat},${lon});
-                way["amenity"="fast_food"](around:${radius},${lat},${lon});
-                node["amenity"="cafe"](around:${radius},${lat},${lon});
-                way["amenity"="cafe"](around:${radius},${lat},${lon});
-                node["amenity"="bar"](around:${radius},${lat},${lon});
-                way["amenity"="bar"](around:${radius},${lat},${lon});
-                node["amenity"="pub"](around:${radius},${lat},${lon});
-                way["amenity"="pub"](around:${radius},${lat},${lon});
-                node["amenity"="food_court"](around:${radius},${lat},${lon});
-                way["amenity"="food_court"](around:${radius},${lat},${lon});
-            );
-            out center;
-        `;
-        
-        const url = `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(query)}`;
-        
-        const response = await fetch(url);
-        
-        if (!response.ok) {
-            console.warn('❌ Overpass API request failed:', response.status);
-            return [];
-        }
-        
-        const data = await response.json();
-        
-        console.log(`✅ Overpass raw results: ${data.elements.length} POIs`);
-        
-        const restaurants = data.elements.map((place, index) => {
-            // Get coordinates - use center for ways, direct for nodes
-            const placeLat = place.lat || (place.center && place.center.lat);
-            const placeLon = place.lon || (place.center && place.center.lon);
-            
-            // Create a name - use the actual name or generate one from cuisine/amenity
-            let name = place.tags && place.tags.name;
-            if (!name) {
-                const amenity = place.tags && place.tags.amenity;
-                const cuisine = place.tags && place.tags.cuisine;
-                if (cuisine) {
-                    name = `${cuisine.charAt(0).toUpperCase() + cuisine.slice(1)} ${amenity || 'Restaurant'}`;
-                } else {
-                    name = `${amenity || 'Restaurant'} #${index + 1}`;
-                }
-            }
-            
-            return {
-                name: name,
-                lat: placeLat,
-                lon: placeLon,
-                address: formatOSMAddress(place.tags, placeLat, placeLon),
-                source: 'openstreetmap',
-                cuisine: place.tags && place.tags.cuisine,
-                amenity: place.tags && place.tags.amenity
-            };
-        }).filter(r => r.lat && r.lon); // Only keep ones with valid coordinates
-        
-        console.log(`✅ Overpass processed: ${restaurants.length} valid restaurants`);
-        return restaurants;
-    } catch (error) {
-        console.error('❌ Overpass API error:', error);
-        return [];
+async function fetchOverpassAlongRoute(routeCoordinates, radius) {
+    // `around` with a long coordinate list is slow server-side, so simplify
+    // the route until it's short enough (≈1 point per few hundred meters).
+    let line = turf.lineString(routeCoordinates);
+    for (let tolerance = 0.0001; line.geometry.coordinates.length > OVERPASS_MAX_LINE_POINTS; tolerance *= 2) {
+        line = turf.simplify(turf.lineString(routeCoordinates), { tolerance, highQuality: false });
     }
+    const latLonList = line.geometry.coordinates.map(([lon, lat]) => `${lat.toFixed(5)},${lon.toFixed(5)}`).join(',');
+
+    const query = `[out:json][timeout:15];` +
+        `nwr["amenity"~"^(restaurant|fast_food|cafe|bar|pub|food_court)$"]["name"](around:${radius},${latLonList});` +
+        `out center tags;`;
+
+    for (const endpoint of OVERPASS_ENDPOINTS) {
+        const host = new URL(endpoint).host;
+        try {
+            const response = await fetch(endpoint, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                body: `data=${encodeURIComponent(query)}`,
+                signal: AbortSignal.timeout(OVERPASS_TIMEOUT_MS)
+            });
+            if (!response.ok) {
+                console.warn(`⚠️ OpenStreetMap server ${host} returned ${response.status}, trying next`);
+                continue;
+            }
+
+            const data = await response.json();
+            const restaurants = data.elements.map(place => {
+                const placeLat = place.lat ?? place.center?.lat;
+                const placeLon = place.lon ?? place.center?.lon;
+                return {
+                    name: place.tags.name,
+                    lat: placeLat,
+                    lon: placeLon,
+                    address: formatOSMAddress(place.tags, placeLat, placeLon),
+                    source: 'openstreetmap',
+                    cuisine: place.tags.cuisine,
+                    amenity: place.tags.amenity
+                };
+            }).filter(r => r.lat && r.lon);
+
+            console.log(`✅ OpenStreetMap (${host}): ${restaurants.length} named places along the route`);
+            return { restaurants, status: `ok via ${host}` };
+        } catch (error) {
+            console.warn(`⚠️ OpenStreetMap server ${host} failed (${error.name}), trying next`);
+        }
+    }
+
+    console.warn('❌ OpenStreetMap: every Overpass server refused or timed out — continuing without it');
+    return { restaurants: [], status: 'unavailable' };
+}
+
+// Point-radius wrapper kept for the debug pages (test-route.html, test-global.html).
+async function fetchOverpassRestaurants(lat, lon, radius = 1500) {
+    const { restaurants } = await fetchOverpassAlongRoute([[lon, lat], [lon, lat]], radius);
+    return restaurants;
 }
 
 function formatOSMAddress(tags, lat, lon) {
@@ -187,59 +188,119 @@ async function fetchMapboxRestaurants(lat, lon, token, radius = 2000) {
 }
 
 /**
- * Combine results from multiple sources and remove duplicates
+ * Gather restaurants from every source for a route and merge them.
+ *  - Mapbox / Foursquare: radius searches at each sample point (their APIs
+ *    are point-based).
+ *  - OpenStreetMap: one query along the whole route line.
+ * Returns { restaurants, stats } — stats records per-source counts and how
+ * many records were merged, for logging/debugging.
  */
-async function fetchRestaurantsFromMultipleSources(lat, lon, token, radius = 2000) {
-    console.log(`Fetching restaurants from multiple sources (radius: ${radius}m)...`);
-    
-    // Fetch from all sources in parallel
-    const [foursquareResults, overpassResults, mapboxResults] = await Promise.all([
-        fetchFoursquareRestaurants(lat, lon, radius),
-        fetchOverpassRestaurants(lat, lon, radius),
-        fetchMapboxRestaurants(lat, lon, token, radius)
+async function fetchRestaurantsAlongRoute(searchPoints, routeCoordinates, token, pointRadius, routeRadius) {
+    const [osm, ...perPoint] = await Promise.all([
+        fetchOverpassAlongRoute(routeCoordinates, routeRadius),
+        ...searchPoints.map(p => Promise.all([
+            fetchMapboxRestaurants(p.lat, p.lon, token, pointRadius),
+            fetchFoursquareRestaurants(p.lat, p.lon, pointRadius)
+        ]))
     ]);
-    
-    // Combine all results
-    const allRestaurants = [
-        ...foursquareResults,
-        ...overpassResults,
-        ...mapboxResults
-    ];
-    
-    console.log(`Found ${allRestaurants.length} total restaurants:`);
-    console.log(`  - Foursquare: ${foursquareResults.length}`);
-    console.log(`  - OpenStreetMap: ${overpassResults.length}`);
-    console.log(`  - Mapbox: ${mapboxResults.length}`);
-    
-    // Remove duplicates based on proximity (within 50 meters)
-    const uniqueRestaurants = removeDuplicatesByProximity(allRestaurants, 50);
-    
-    console.log(`After removing duplicates: ${uniqueRestaurants.length} restaurants`);
-    
-    return uniqueRestaurants;
+
+    const mapboxResults = perPoint.flatMap(([mapbox]) => mapbox);
+    const foursquareResults = perPoint.flatMap(([, foursquare]) => foursquare);
+
+    // Merge order matters only for tie-breaks: richer-address sources first.
+    const all = [...mapboxResults, ...foursquareResults, ...osm.restaurants];
+    const restaurants = mergeDuplicateRestaurants(all);
+
+    const stats = {
+        mapbox: mapboxResults.length,
+        foursquare: foursquareResults.length,
+        openstreetmap: osm.restaurants.length,
+        openstreetmapStatus: osm.status,
+        beforeMerge: all.length,
+        afterMerge: restaurants.length,
+        confirmedByMultipleSources: restaurants.filter(r => r.sources.length > 1).length
+    };
+    console.log('📊 Restaurant sources:', stats);
+
+    return { restaurants, stats };
+}
+
+// Distance under which two records with similar names are the same place.
+// Sources geocode the same storefront differently (entrance vs. building
+// center), so this is looser than "same point".
+// Different names never merge, however close — food halls and shared
+// storefronts put distinct places a few meters apart.
+const SAME_PLACE_MAX_METERS = 75;
+
+const NAME_NOISE_WORDS = new Set(['the', 'restaurant', 'cafe', 'bar', 'nyc', 'new', 'york', 'and', 'of', 'inc', 'llc']);
+
+function nameTokens(name) {
+    return (name || '')
+        .toLowerCase()
+        .normalize('NFD').replace(/[̀-ͯ]/g, '') // "Café" → "cafe"
+        .replace(/&/g, ' and ')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .split(' ')
+        .filter(w => w && !NAME_NOISE_WORDS.has(w));
 }
 
 /**
- * Remove duplicate restaurants based on geographic proximity
+ * Same restaurant? True when one name's tokens contain the other's
+ * ("Joe's Pizza" ↔ "Joe's Pizza Broadway") or they overlap heavily.
  */
-function removeDuplicatesByProximity(restaurants, maxDistanceMeters = 50) {
-    const unique = [];
-    
-    for (const restaurant of restaurants) {
-        const isDuplicate = unique.some(existing => {
-            const distance = calculateDistance(
-                existing.lat, existing.lon,
-                restaurant.lat, restaurant.lon
-            );
-            return distance < maxDistanceMeters;
+function namesMatch(a, b) {
+    const ta = new Set(nameTokens(a));
+    const tb = new Set(nameTokens(b));
+    if (ta.size === 0 || tb.size === 0) return false;
+
+    const shared = [...ta].filter(t => tb.has(t)).length;
+    const smaller = Math.min(ta.size, tb.size);
+    const union = new Set([...ta, ...tb]).size;
+    return shared === smaller || shared / union >= 0.6;
+}
+
+function looksLikeCoordinates(address) {
+    return !address || /^-?\d+\.\d+,\s*-?\d+\.\d+$/.test(address);
+}
+
+/**
+ * Merge records that describe the same place across (and within) sources.
+ * Previously any two records within 50m were treated as duplicates — in
+ * Manhattan that silently threw away *different* restaurants sharing a
+ * block. Now a match needs similar names AND proximity, and merging keeps
+ * the best of each record instead of whichever came first:
+ *  - address: the first real street address (OSM often has none)
+ *  - cuisine/amenity: from OSM, which is the only source that has them
+ *  - sources: every source that reported the place
+ */
+function mergeDuplicateRestaurants(restaurants) {
+    const merged = [];
+
+    for (const r of restaurants) {
+        const match = merged.find(m => {
+            const d = calculateDistance(m.lat, m.lon, r.lat, r.lon);
+            return d < SAME_PLACE_MAX_METERS && namesMatch(m.name, r.name);
         });
-        
-        if (!isDuplicate) {
-            unique.push(restaurant);
+
+        if (!match) {
+            merged.push({ ...r, sources: [r.source] });
+            continue;
         }
+
+        if (!match.sources.includes(r.source)) match.sources.push(r.source);
+        if (looksLikeCoordinates(match.address) && !looksLikeCoordinates(r.address)) match.address = r.address;
+        match.cuisine = match.cuisine || r.cuisine;
+        match.amenity = match.amenity || r.amenity;
+        match.rating = match.rating ?? r.rating;
     }
-    
-    return unique;
+
+    merged.forEach(m => { m.source = m.sources.join('+'); });
+    return merged;
+}
+
+// Old name kept for the debug pages (test-route.html).
+function removeDuplicatesByProximity(restaurants) {
+    return mergeDuplicateRestaurants(restaurants);
 }
 
 /**
