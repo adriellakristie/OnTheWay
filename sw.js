@@ -5,7 +5,7 @@
 // - Live data (Mapbox APIs, map tiles, OpenStreetMap): never cached here —
 //   routes and restaurants must be fresh, and Mapbox's terms restrict caching.
 // Bump CACHE_VERSION when the list of app files changes.
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const APP_CACHE = `ontheway-app-${CACHE_VERSION}`;
 const LIB_CACHE = `ontheway-libs-${CACHE_VERSION}`;
 
@@ -32,11 +32,24 @@ const APP_SHELL = [
     '/icons/apple-touch-icon.png'
 ];
 
+// Fetched during install, so even the second launch doesn't re-download
+// ~500KB of libraries (otherwise they'd only be cached once a page load
+// goes through this worker — i.e. on the third launch).
+const LIBS = [
+    'https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.js',
+    'https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.css',
+    'https://unpkg.com/@turf/turf@6.5.0/turf.min.js'
+];
+
 const LIB_HOSTS = ['unpkg.com', 'fonts.googleapis.com', 'fonts.gstatic.com'];
 const isMapboxLibrary = url => url.host === 'api.mapbox.com' && url.pathname.startsWith('/mapbox-gl-js/');
 
 self.addEventListener('install', event => {
-    event.waitUntil(caches.open(APP_CACHE).then(cache => cache.addAll(APP_SHELL)));
+    event.waitUntil(Promise.all([
+        caches.open(APP_CACHE).then(cache => cache.addAll(APP_SHELL)),
+        // Best effort: a CDN hiccup shouldn't stop the app from installing
+        caches.open(LIB_CACHE).then(cache => cache.addAll(LIBS)).catch(() => {})
+    ]));
     self.skipWaiting();
 });
 

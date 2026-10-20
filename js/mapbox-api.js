@@ -184,8 +184,18 @@ async function geocodeAddress(address, token) {
     return {
         lon,
         lat,
-        name: chosen.place_name
+        name: labelForPlace(chosen)
     };
+}
+
+/**
+ * Display name for a place: a landmark's own name in front of its address
+ * ("Union Square, New York, New York 10003") — place_name alone is just the
+ * address, so the name was lost from the trip pill and recent places.
+ */
+function labelForPlace(feature) {
+    const name = feature.properties?.name;
+    return name && !feature.place_name.startsWith(name) ? `${name}, ${feature.place_name}` : feature.place_name;
 }
 
 function normalizeName(name) {

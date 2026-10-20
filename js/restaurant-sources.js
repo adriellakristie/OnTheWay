@@ -247,7 +247,7 @@ async function fetchRestaurantsAlongRoute({ searchPoints, routeCoordinates, toke
     const restaurants = merged.filter(r => placeMatchesCuisines(r, cuisineIds));
 
     const stats = {
-        mapboxCalls: searchPoints.length * categoryIds.length,
+        mapboxCalls: mapboxTasks.length,
         mapbox: mapboxResults.length,
         foursquare: foursquareResults.length,
         openstreetmap: osm.restaurants.length,

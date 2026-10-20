@@ -2,7 +2,7 @@
    OnTheWay — palette: maroon #582c39, olive #99a631, cream #f9f5e7
    ========================================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap');
+/* Nunito is loaded with a <link> in index.html (faster than @import) */
 
 :root {
     --color-maroon: #582c39;
@@ -21,6 +21,10 @@ html, body {
     margin: 0;
     padding: 0;
     height: 100%;
+    /* Full real screen height. As a home-screen app on iPhone, "100%" stops
+       above the home-indicator area and left a blank strip at the bottom;
+       dvh is the true height there, and the visible height in Safari. */
+    height: 100dvh;
     font-family: 'Nunito', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
     background: var(--color-cream);
     color: var(--color-maroon);
@@ -193,6 +197,61 @@ body {
     font-size: 12px;
     color: rgba(88, 44, 57, 0.6);
     margin-top: 2px;
+}
+
+/* Recent places */
+.suggestion-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 18px 4px;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: rgba(88, 44, 57, 0.6);
+}
+
+.recent-clear {
+    border: none;
+    background: none;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--color-olive-dark);
+    cursor: pointer;
+    padding: 4px 0;
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.suggestion-recent {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.suggestion-icon {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    color: rgba(88, 44, 57, 0.55);
+}
+
+.suggestion-body {
+    min-width: 0;
+}
+
+.suggestion-icon-location {
+    color: var(--color-olive-dark);
+}
+
+.suggestion-location .suggestion-text {
+    color: var(--color-olive-dark);
+}
+
+.autocomplete-container input:disabled {
+    opacity: 0.75;
 }
 
 .suggestion-loading {

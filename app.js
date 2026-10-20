@@ -137,35 +137,25 @@ const sheetGrip = document.getElementById('sheetGrip');
 
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
-    // Handle intro animation
-    setTimeout(() => {
-        document.body.classList.remove('intro-active');
-        document.body.classList.add('intro-complete');
-
-        // Remove intro screen after fade out
-        setTimeout(() => {
-            const introScreen = document.querySelector('.intro-screen');
-            if (introScreen) {
-                introScreen.remove();
-            }
-        }, 500);
-    }, 5000); // 5 seconds total (2s arrow + 2s logo + 1s extra)
-
     // Initialize managers
     mapManager = new MapManager('map', CONFIG.MAPBOX_TOKEN, CONFIG);
+    endIntroWhenReady();
     uiManager = new UIManager();
 
     // Initialize autocomplete for both inputs
+    const showAutocompleteError = message => uiManager.showError(message);
     startAutocomplete = new AutocompleteManager(
         startInput,
         document.getElementById('startSuggestions'),
-        CONFIG.MAPBOX_TOKEN
+        CONFIG.MAPBOX_TOKEN,
+        { onError: showAutocompleteError }
     );
 
     endAutocomplete = new AutocompleteManager(
         endInput,
         document.getElementById('endSuggestions'),
-        CONFIG.MAPBOX_TOKEN
+        CONFIG.MAPBOX_TOKEN,
+        { onError: showAutocompleteError }
     );
 
     uiManager.renderModeToggle(modeToggle, selection.mode);
@@ -178,9 +168,13 @@ document.addEventListener('DOMContentLoaded', () => {
         input.addEventListener('keypress', (e) => {
             if (e.key === 'Enter') planTrip();
         });
-        // A trip planned for different addresses is no longer valid
+        // A trip planned for different addresses is no longer valid — whether
+        // the address was typed or picked (suggestion / recent place)
         input.addEventListener('input', () => {
             if (trip) resetTrip();
+        });
+        input.addEventListener('change', () => {
+            if (trip && input.value.trim() !== (input === startInput ? trip.startCoords : trip.endCoords).name.trim()) resetTrip();
         });
     });
 
@@ -227,6 +221,43 @@ document.addEventListener('DOMContentLoaded', () => {
     window.addEventListener('resize', redrawChipConnections);
     document.fonts?.ready.then(redrawChipConnections);
 });
+
+/**
+ * The intro used to run a fixed 5 seconds on every launch. Now it ends as
+ * soon as the map has loaded — shown for at least 1s so the logo doesn't
+ * just flash, and at most 2.5s so a slow connection never blocks the app —
+ * and only once per session (index.html skips it after that).
+ */
+function endIntroWhenReady() {
+    const introScreen = document.querySelector('.intro-screen');
+    const reveal = () => {
+        document.body.classList.remove('intro-active');
+        document.body.classList.add('intro-complete');
+    };
+    if (!introScreen || document.documentElement.classList.contains('skip-intro')) {
+        introScreen?.remove();
+        reveal();
+        return;
+    }
+
+    // Measured from page start (performance.now() = ms since navigation):
+    // the intro is on screen from the first paint, before scripts finish.
+    const MIN_MS = 1000, MAX_MS = 2500;
+    let done = false;
+    const finish = () => {
+        if (done) return;
+        done = true;
+        try { sessionStorage.setItem('ontheway.introShown', '1'); } catch (e) {}
+        introScreen.classList.add('intro-leaving');
+        reveal();
+        setTimeout(() => introScreen.remove(), 400);
+    };
+    const finishAfterMinimum = () => setTimeout(finish, Math.max(0, MIN_MS - performance.now()));
+
+    if (mapManager.map.loaded()) finishAfterMinimum();
+    else mapManager.map.once('load', finishAfterMinimum);
+    setTimeout(finish, Math.max(0, MAX_MS - performance.now()));
+}
 
 /** "" = anything (clears the rest); picking a cuisine clears "anything". */
 function toggleCuisine(cuisineId) {
@@ -279,9 +310,10 @@ async function planTrip() {
     mapManager.clearMarkers();
 
     try {
-        // Geocode addresses (throws if outside the 5 boroughs)
-        const startCoords = await geocodeAddress(startAddress, CONFIG.MAPBOX_TOKEN);
-        const endCoords = await geocodeAddress(endAddress, CONFIG.MAPBOX_TOKEN);
+        // Picked places (suggestion or recent) already have coordinates;
+        // typed text is geocoded (throws if outside the 5 boroughs).
+        const startCoords = await resolvePlace(startInput);
+        const endCoords = await resolvePlace(endInput);
         const mode = selection.mode;
         const route = await getRoute(startCoords, endCoords, CONFIG.MAPBOX_TOKEN, TRAVEL_MODES[mode].profile);
 
@@ -290,6 +322,17 @@ async function planTrip() {
 
         displayRouteOnMap();
         tripPill.innerHTML = uiManager.renderTripPill(trip);
+        // "Your location" isn't saved — it's somewhere else next time
+        [[startInput, startCoords], [endInput, endCoords]].forEach(([input, place]) => {
+            if (!input.dataset.currentLocation) RecentPlaces.add(place);
+        });
+        // Show what each field resolved to (like Google Maps), and keep its
+        // coordinates so re-planning (e.g. switching mode) skips the lookup
+        // and tapping the field offers recent places.
+        [[startInput, startCoords], [endInput, endCoords]].forEach(([input, place]) => {
+            input.value = place.name;
+            Object.assign(input.dataset, { name: place.name, lon: place.lon, lat: place.lat });
+        });
         document.body.classList.add('trip-planned');
         setEditingTrip(false);
         showTripOptions();
@@ -302,6 +345,20 @@ async function planTrip() {
     } finally {
         findBtn.disabled = false;
     }
+}
+
+/**
+ * Coordinates for a start/destination field: the ones saved when a
+ * suggestion or recent place was picked (only while the text still matches
+ * it exactly), otherwise a geocode of whatever was typed.
+ */
+async function resolvePlace(input) {
+    const { lon, lat, name } = input.dataset;
+    const text = input.value.trim();
+    if (lon && lat && name && text === name.trim()) {
+        return { lon: Number(lon), lat: Number(lat), name };
+    }
+    return geocodeAddress(text, CONFIG.MAPBOX_TOKEN);
 }
 
 function resetTrip() {

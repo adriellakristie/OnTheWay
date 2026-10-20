@@ -15,6 +15,16 @@
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="OnTheWay">
+    <!-- Start connecting to the servers the app needs while the page loads -->
+    <link rel="preconnect" href="https://api.mapbox.com" crossorigin>
+    <link rel="preconnect" href="https://unpkg.com" crossorigin>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800&display=swap">
+    <script>
+        // The intro plays once per session; reopening the app skips it.
+        try { if (sessionStorage.getItem('ontheway.introShown')) document.documentElement.classList.add('skip-intro'); } catch (e) {}
+    </script>
     <link href='https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.css' rel='stylesheet' />
     <link rel="stylesheet" href="css/styles.css">
     <link rel="stylesheet" href="intro.css">
@@ -86,18 +96,18 @@
         </div>
     </div>
 
-    <script src='https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.js'></script>
-    <script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
-    <script src="js/config.js"></script>
-    <script src="js/trip-options.js"></script>
-    <script src="js/nyc-borough-geojson.js"></script>
-    <script src="js/borough-utils.js"></script>
-    <script src="js/mapbox-api.js"></script>
-    <script src="js/map-manager.js"></script>
-    <script src="js/ui-manager.js"></script>
-    <script src="js/autocomplete.js"></script>
-    <script src="js/restaurant-sources.js"></script>
-    <script src="app.js"></script>
+    <script defer src='https://api.mapbox.com/mapbox-gl-js/v3.3.0/mapbox-gl.js'></script>
+    <script defer src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
+    <script defer src="js/config.js"></script>
+    <script defer src="js/trip-options.js"></script>
+    <script defer src="js/nyc-borough-geojson.js"></script>
+    <script defer src="js/borough-utils.js"></script>
+    <script defer src="js/mapbox-api.js"></script>
+    <script defer src="js/map-manager.js"></script>
+    <script defer src="js/ui-manager.js"></script>
+    <script defer src="js/autocomplete.js"></script>
+    <script defer src="js/restaurant-sources.js"></script>
+    <script defer src="app.js"></script>
     <script>
         // Offline support + "Add to Home Screen" (see sw.js)
         if ('serviceWorker' in navigator) {
