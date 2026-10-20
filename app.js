@@ -131,6 +131,9 @@ const tripOptionsPanel = document.getElementById('tripOptions');
 const resultsPanel = document.getElementById('results');
 const routeInfo = document.getElementById('routeInfo');
 const foodList = document.getElementById('foodList');
+const header = document.querySelector('.header');
+const tripPill = document.getElementById('tripPill');
+const sheetGrip = document.getElementById('sheetGrip');
 
 // Initialize on page load
 document.addEventListener('DOMContentLoaded', () => {
@@ -209,6 +212,15 @@ document.addEventListener('DOMContentLoaded', () => {
 
     document.getElementById('changeFiltersBtn').addEventListener('click', showTripOptions);
     
+    // Phone: the trip pill slides the start / destination form down
+    tripPill.addEventListener('click', () => setEditingTrip(!document.body.classList.contains('editing-trip')));
+    // ...and tapping anywhere else (e.g. the map) puts it away again
+    document.addEventListener('pointerdown', (e) => {
+        if (document.body.classList.contains('editing-trip') && !header.contains(e.target)) setEditingTrip(false);
+    });
+    
+    setUpResultsSheet();
+    
     // Chip wrapping changes with width, and the font loads late — redraw the
     // connections between selected chips when either happens.
     const redrawChipConnections = () => uiManager.drawChipConnections(tripOptionsPanel.querySelector('.cuisine-chips'));
@@ -277,6 +289,9 @@ async function planTrip() {
         trip = { startCoords, endCoords, route, mode, routeLine, routeLengthKm: turf.length(routeLine, { units: 'kilometers' }) };
 
         displayRouteOnMap();
+        tripPill.innerHTML = uiManager.renderTripPill(trip);
+        document.body.classList.add('trip-planned');
+        setEditingTrip(false);
         showTripOptions();
         // Frame the route once the options panel is open, so the padding
         // matches the panel's real size.
@@ -291,6 +306,7 @@ async function planTrip() {
 
 function resetTrip() {
     trip = null;
+    document.body.classList.remove('trip-planned', 'editing-trip');
     sidebar.classList.remove('visible');
     mapManager.clearMarkers();
     mapManager.clearRoute();
@@ -301,6 +317,7 @@ function showTripOptions() {
     if (!trip) return;
     tripOptionsPanel.hidden = false;
     resultsPanel.hidden = true;
+    sidebar.classList.remove('sheet-results');
     renderTripOptions();
     mapManager.clearMarkers('food');
     mapManager.highlightRouteSegment(trip.routeLine, trip.routeLengthKm, TRIP_SEGMENTS[selection.segment].range);
@@ -341,12 +358,87 @@ function isPhoneLayout() {
 
 function getMapPadding() {
     if (!isPhoneLayout()) return { top: 50, bottom: 50, left: 50, right: 440 };
-    // Use the sheet's real height when it's open (it's taller while choosing
-    // options); otherwise its usual max height, 48% of the map (styles.css).
-    const sheetHeight = sidebar.classList.contains('visible')
-        ? sidebar.offsetHeight
-        : document.querySelector('.map-container').offsetHeight * 0.48;
-    return { top: 40, left: 30, right: 30, bottom: sheetHeight + 20 };
+    // On phones the search card / trip pill floats over the top of the map
+    // and the sheet over the bottom: keep the route between them.
+    const mapContainer = document.querySelector('.map-container');
+    const mapHeight = mapContainer.offsetHeight;
+    const cardBottom = header.getBoundingClientRect().bottom - mapContainer.getBoundingClientRect().top;
+    // The results sheet animates between heights, so use the height it's
+    // heading to, not whatever it measures mid-animation.
+    const sheetHeight = sidebar.classList.contains('sheet-results')
+        ? getSheetHeights()[sheetState]
+        : sidebar.classList.contains('visible') ? sidebar.offsetHeight : mapHeight * 0.48;
+    const top = cardBottom + 24;
+    // Padding taller than the map makes Mapbox compute a NaN center
+    const bottom = Math.min(sheetHeight + 20, mapHeight - top - 80);
+    return { top, left: 30, right: 30, bottom: Math.max(0, bottom) };
+}
+
+/** Phone: show / hide the start-destination form under the trip pill. */
+function setEditingTrip(editing) {
+    document.body.classList.toggle('editing-trip', editing && !!trip);
+    tripPill.setAttribute('aria-expanded', String(editing && !!trip));
+}
+
+// ---------- Phone results sheet (Google-Maps-style) ----------
+
+let sheetState = 'peek';
+
+/** Sheet heights in px: min (just the header), peek (~45%), full (up to the trip pill). */
+function getSheetHeights() {
+    const mapHeight = document.querySelector('.map-container').offsetHeight;
+    const pillBottom = header.getBoundingClientRect().bottom - document.querySelector('.map-container').getBoundingClientRect().top;
+    return { min: 150, peek: Math.round(mapHeight * 0.45), full: Math.round(mapHeight - pillBottom - 12) };
+}
+
+function setSheetState(state) {
+    sheetState = state;
+    sidebar.style.setProperty('--sheet-height', `${getSheetHeights()[state]}px`);
+}
+
+function setUpResultsSheet() {
+    const order = ['min', 'peek', 'full'];
+    let drag = null;
+    
+    sheetGrip.addEventListener('pointerdown', (e) => {
+        if (!sidebar.classList.contains('sheet-results')) return;
+        drag = { startY: e.clientY, startHeight: sidebar.offsetHeight, moved: 0 };
+        sidebar.classList.add('sheet-dragging');
+        sheetGrip.setPointerCapture(e.pointerId);
+    });
+    
+    sheetGrip.addEventListener('pointermove', (e) => {
+        if (!drag) return;
+        const { min, full } = getSheetHeights();
+        drag.moved = e.clientY - drag.startY;
+        const height = Math.max(min, Math.min(full, drag.startHeight - drag.moved));
+        sidebar.style.setProperty('--sheet-height', `${height}px`);
+    });
+    
+    const endDrag = () => {
+        if (!drag) return;
+        sidebar.classList.remove('sheet-dragging');
+        const { moved } = drag;
+        drag = null;
+        const current = order.indexOf(sheetState);
+        if (Math.abs(moved) < 6) {
+            // A tap: toggle between peek and full (or open up from min)
+            setSheetState(sheetState === 'full' ? 'peek' : sheetState === 'min' ? 'peek' : 'full');
+        } else if (moved < -40) {
+            setSheetState(order[Math.min(order.length - 1, current + 1)]);
+        } else if (moved > 40) {
+            setSheetState(order[Math.max(0, current - 1)]);
+        } else {
+            setSheetState(sheetState); // small nudge: snap back
+        }
+    };
+    sheetGrip.addEventListener('pointerup', endDrag);
+    sheetGrip.addEventListener('pointercancel', endDrag);
+    
+    // Keep sizes right when the phone rotates or the browser bar resizes
+    window.addEventListener('resize', () => {
+        if (sidebar.classList.contains('sheet-results') && isPhoneLayout()) setSheetState(sheetState);
+    });
 }
 
 // Display route on map
@@ -494,6 +586,15 @@ function displayFoodOptions(options) {
     resultsPanel.hidden = false;
     sidebar.scrollTop = 0;
     sidebar.classList.add('visible');
+    if (isPhoneLayout()) {
+        // Results slide up as a fresh sheet, at peek height
+        sidebar.classList.add('sheet-results');
+        setSheetState('peek');
+        sidebar.classList.remove('sheet-slide-in');
+        void sidebar.offsetWidth; // restart the animation
+        sidebar.classList.add('sheet-slide-in');
+        mapManager.fitBounds(trip.route.geometry.coordinates, getMapPadding());
+    }
 
     if (options.length === 0) {
         uiManager.showEmptyState(foodList, uiManager.describeNoResults(selection, TRAVEL_MODES[trip.mode]));
@@ -520,6 +621,7 @@ function displayFoodOptions(options) {
     foodList.querySelectorAll('.food-item').forEach((item, index) => {
         item.addEventListener('click', () => {
             const option = options[index];
+            if (isPhoneLayout() && sheetState === 'full') setSheetState('peek');
             mapManager.flyTo(option.lon, option.lat, 15, getMapPadding());
         });
     });

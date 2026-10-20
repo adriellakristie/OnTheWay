@@ -93,6 +93,20 @@ class UIManager {
     }
     
     /**
+     * Phone: one-line trip summary shown instead of the search card once a
+     * trip is planned — "[icon] 87 White Street → 245 West 19th Street ⌄".
+     */
+    renderTripPill(trip) {
+        const short = name => (name || '').split(',')[0];
+        return `
+            <span class="trip-mode-icon">${MODE_ICONS[trip.mode]}</span>
+            <span class="trip-pill-text">${this.escapeHtml(short(trip.startCoords.name))}<span class="trip-pill-arrow">→</span>${this.escapeHtml(short(trip.endCoords.name))}</span>
+            <svg class="trip-pill-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span class="visually-hidden">Change trip</span>
+        `;
+    }
+    
+    /**
      * Step 2 panel: when to eat + what you're craving.
      */
     renderTripOptions(trip, selection) {

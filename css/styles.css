@@ -706,6 +706,12 @@ body {
     color: rgba(88, 44, 57, 0.6);
 }
 
+/* Phone-only pieces (see the phone media query) */
+.trip-pill,
+.sheet-grip {
+    display: none;
+}
+
 /* ---------- Phones / installed app ---------- */
 
 /* Keep content clear of the notch and home bar when running full-screen
@@ -717,42 +723,133 @@ body {
 }
 
 @media (max-width: 768px) {
+    /* Map fills the screen; the search card floats over it (Google Maps
+       style) instead of a full-width header bar. */
     .header {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
         flex-direction: column;
         align-items: stretch;
-        gap: 10px;
-        padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) 12px max(14px, env(safe-area-inset-left));
+        gap: 0;
+        padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+        background: transparent;
+        box-shadow: none;
+        pointer-events: none; /* the map stays draggable around the card */
+    }
+
+    .header > * {
+        pointer-events: auto;
     }
 
     .header-logo {
-        justify-content: center;
+        display: none;
     }
 
-    .header-logo img {
-        height: 34px;
-    }
-
+    /* Start / destination full width; Car|Walk|Bike + Plan trip share a row */
     .controls {
-        flex-direction: column;
-        align-items: stretch;
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
         gap: 8px;
+        background: var(--color-maroon);
+        border-radius: 22px;
+        padding: 10px;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
     }
 
     .input-group {
-        flex: 0 0 auto;
+        grid-column: 1 / -1;
         min-width: 0;
     }
 
-    /* 16px+ stops iOS Safari from zooming the page when an input is focused */
+    /* Google-Maps-sized fields. 16px+ text stops iOS Safari from zooming
+       the page when an input is focused. */
     .autocomplete-container input {
         font-size: 16px;
-        padding: 12px 18px;
+        height: 44px;
+        padding: 0 16px;
     }
 
     #findBtn {
         justify-content: center;
-        padding: 12px 20px;
-        font-size: 16px;
+        height: 40px;
+        padding: 0 16px;
+        font-size: 15px;
+    }
+
+    #findBtn .btn-icon {
+        width: 18px;
+        height: 18px;
+    }
+
+    /* Once a trip is planned the card collapses into a one-line pill;
+       tapping it slides the form back down to change start / end / mode. */
+    body.trip-planned .trip-pill {
+        display: flex;
+    }
+
+    body.trip-planned:not(.editing-trip) .controls {
+        display: none;
+    }
+
+    body.trip-planned.editing-trip .controls {
+        margin-top: 8px;
+        animation: trip-form-down 0.22s ease-out;
+    }
+
+    @keyframes trip-form-down {
+        from { transform: translateY(-14px); opacity: 0; }
+        to { transform: translateY(0); opacity: 1; }
+    }
+
+    .trip-pill {
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        height: 48px;
+        padding: 0 16px;
+        border: none;
+        border-radius: 24px;
+        background: var(--color-maroon);
+        color: var(--color-cream);
+        font-family: inherit;
+        font-size: 15px;
+        font-weight: 700;
+        text-align: left;
+        cursor: pointer;
+        box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+    }
+
+    .trip-pill-text {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+    }
+
+    .trip-pill-arrow {
+        opacity: 0.7;
+        margin: 0 4px;
+    }
+
+    .trip-pill-chevron {
+        flex: 0 0 auto;
+        width: 18px;
+        height: 18px;
+        transition: transform 0.2s ease;
+    }
+
+    .trip-pill[aria-expanded="true"] .trip-pill-chevron {
+        transform: rotate(180deg);
+    }
+
+    /* Pinch-zoom is the norm on phones, and the card sits where the zoom
+       buttons were */
+    .mapboxgl-ctrl-top-left {
+        display: none;
     }
 
     #findBtn:hover:not(:disabled) {
@@ -779,7 +876,7 @@ body {
         border-radius: 22px 22px 0 0;
         --panel-pad-x: 16px;
         --panel-pad-bottom: max(16px, env(safe-area-inset-bottom));
-        padding: 10px var(--panel-pad-x) var(--panel-pad-bottom);
+        padding: 0 var(--panel-pad-x) var(--panel-pad-bottom);
         transform: translateY(105%);
         -webkit-overflow-scrolling: touch;
         overscroll-behavior: contain;
@@ -789,15 +886,52 @@ body {
         transform: translateY(0);
     }
 
-    /* Grab handle so the sheet reads as a sheet */
-    .sidebar::before {
-        content: '';
+    /* Results: a Google-Maps-style sheet — drag the handle between peek and
+       full height (app.js sets --sheet-height). */
+    .sidebar.sheet-results {
+        max-height: none;
+        height: var(--sheet-height, 45%);
+        transition: transform 0.3s ease, opacity 0.3s ease, height 0.25s ease;
+    }
+
+    .sidebar.sheet-dragging {
+        transition: none;
+    }
+
+    .sidebar.sheet-slide-in {
+        animation: sheet-slide-in 0.34s ease-out;
+    }
+
+    @keyframes sheet-slide-in {
+        from { transform: translateY(100%); }
+        to { transform: translateY(0); }
+    }
+
+    /* Grab handle: stays at the top while the list scrolls */
+    .sheet-grip {
         display: block;
+        position: sticky;
+        top: 0;
+        z-index: 3;
+        width: calc(100% + 2 * var(--panel-pad-x));
+        height: 26px;
+        margin: 0 calc(-1 * var(--panel-pad-x)) 4px;
+        border: none;
+        background: var(--color-cream);
+        touch-action: none; /* we handle the drag */
+        cursor: grab;
+    }
+
+    .sheet-grip::before {
+        content: '';
+        position: absolute;
+        left: 50%;
+        top: 10px;
         width: 40px;
         height: 5px;
+        margin-left: -20px;
         border-radius: 999px;
-        background: rgba(88, 44, 57, 0.2);
-        margin: 0 auto 10px;
+        background: rgba(88, 44, 57, 0.25);
     }
 
     .sidebar-header {
@@ -815,7 +949,7 @@ body {
 
     .loading,
     .error {
-        top: max(16px, env(safe-area-inset-top));
+        top: calc(max(10px, env(safe-area-inset-top)) + 176px); /* below the search card */
         max-width: calc(100vw - 32px);
         text-align: center;
         white-space: normal;
@@ -879,5 +1013,21 @@ body {
     .segment-time {
         font-size: 11px;
         line-height: 1.25;
+    }
+
+    body.trip-planned:not(.editing-trip) .loading,
+    body.trip-planned:not(.editing-trip) .error {
+        top: calc(max(10px, env(safe-area-inset-top)) + 60px); /* below the trip pill */
+    }
+
+    .mode-btn {
+        padding: 6px 8px;
+        font-size: 14px;
+        gap: 5px;
+    }
+
+    .mode-svg {
+        width: 18px;
+        height: 18px;
     }
 }

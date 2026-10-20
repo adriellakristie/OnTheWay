@@ -35,7 +35,10 @@
         <h1 class="visually-hidden">OnTheWay</h1>
         <p class="visually-hidden">Find food options on your way! Make sure to use street address for better results!</p>
 
-        <div class="controls">
+        <!-- Phones, once a trip is planned: one-line summary; tap to edit the trip -->
+        <button type="button" id="tripPill" class="trip-pill" aria-expanded="false" aria-controls="tripControls"></button>
+
+        <div class="controls" id="tripControls">
             <div class="input-group">
                 <label for="start" class="visually-hidden">Starting Point</label>
                 <div class="autocomplete-container">
@@ -64,6 +67,8 @@
     <div class="map-container">
         <div id="map"></div>
         <div id="sidebar" class="sidebar">
+            <!-- Phones: drag or tap to resize the bottom sheet -->
+            <button type="button" id="sheetGrip" class="sheet-grip" aria-label="Expand or collapse the list"></button>
             <!-- Step 2: when to eat + cuisines (rendered by UIManager.renderTripOptions) -->
             <section id="tripOptions" class="trip-options"></section>
 
