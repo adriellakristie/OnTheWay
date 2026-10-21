@@ -188,20 +188,18 @@ class UIManager {
     }
     
     /**
-     * Join neighbouring selected cuisine chips with a pinched "neck", so a
-     * multi-selection reads as one connected group: sideways between chips
-     * next to each other in a row, and vertically between rows where chips
-     * overlap. Drawn as SVG shapes behind the chips (their fill matches the
-     * selected chip), so it adapts to any wrapping or screen width.
+     * Join neighbouring selected cuisine chips with a "neck" that flows out
+     * of their edges (like a metaball): sideways between chips next to each
+     * other in a row, and vertically between rows where chips overlap.
+     * Drawn as one SVG behind the chips, in the selected chips' fill.
      * Call after the chips are laid out (rendered and visible).
      */
     drawChipConnections(container) {
         if (!container) return;
         container.querySelectorAll('.chip-link').forEach(el => el.remove());
         if (!container.offsetParent) return; // hidden — nothing laid out yet
-        
+
         const chips = [...container.querySelectorAll('.chip')].map(el => ({
-            el,
             selected: el.getAttribute('aria-pressed') === 'true',
             left: el.offsetLeft,
             top: el.offsetTop,
@@ -210,76 +208,98 @@ class UIManager {
             height: el.offsetHeight
         }));
         const fill = getComputedStyle(container.querySelector('.chip[aria-pressed="true"]') || container).backgroundColor;
-        const links = [];
-        
+        const paths = [];
+
         chips.forEach((a, i) => {
             if (!a.selected) return;
             // Sideways: the next chip in the same row
             const next = chips[i + 1];
-            if (next && next.selected && next.top === a.top) {
-                links.push({ axis: 'x', from: a.right, to: next.left, center: a.top + a.height / 2, thickness: a.height });
-            }
+            if (next && next.selected && next.top === a.top) paths.push(this.sidewaysNeck(a, next));
             // Vertically: selected chips in the row directly below that overlap this one
             const rowBelowTop = Math.min(...chips.filter(c => c.top > a.top).map(c => c.top));
             chips.filter(b => b.selected && b.top === rowBelowTop).forEach(b => {
-                const overlapLeft = Math.max(a.left, b.left) + a.height / 2; // keep clear of the rounded ends
-                const overlapRight = Math.min(a.right, b.right) - a.height / 2;
-                if (overlapRight - overlapLeft < a.height * 0.6) return;
-                links.push({ axis: 'y', from: a.bottom, to: b.top, center: (overlapLeft + overlapRight) / 2, thickness: Math.min(overlapRight - overlapLeft, a.height * 1.6) });
+                const neck = this.verticalNeck(a, b);
+                if (neck) paths.push(neck);
             });
         });
-        
-        links.forEach(link => container.appendChild(this.createChipLink(link, fill)));
-    }
-    
-    /**
-     * One neck, tucked a few px behind each chip and pinched in the middle
-     * of the gap.
-     *  - Vertical (between rows): tucks into the chips' flat top/bottom
-     *    edges, so its ends can be square.
-     *  - Sideways (between pill ends): tucks into a ROUNDED end, so its ends
-     *    are only as tall as the pill is at that depth — otherwise square
-     *    corners poke out above and below the curve.
-     */
-    createChipLink({ axis, from, to, center, thickness }, fill) {
-        // px hidden behind each chip so the join is seamless. Sideways necks
-        // tuck in less, which also keeps them low (see endHeight below).
-        const tuck = axis === 'y' ? 6 : 4;
-        const length = Math.max(0, to - from) + tuck * 2;
+        if (!paths.length) return;
+
         const ns = 'http://www.w3.org/2000/svg';
         const svg = document.createElementNS(ns, 'svg');
         svg.setAttribute('class', 'chip-link');
-        svg.setAttribute('data-axis', axis);
         svg.setAttribute('aria-hidden', 'true');
-        const path = document.createElementNS(ns, 'path');
-        path.setAttribute('fill', fill);
-        
-        if (axis === 'y') {
-            const w = thickness, h = length, mid = h / 2;
-            const curve = thickness * 0.44; // each side curves in ~22% of the width
-            path.setAttribute('d', `M0,0 H${w} V${tuck} Q${w - curve},${mid} ${w},${h - tuck} V${h} H0 V${h - tuck} Q${curve},${mid} 0,${tuck} Z`);
-            svg.setAttribute('width', w);
-            svg.setAttribute('height', h);
-            svg.style.left = `${center - w / 2}px`;
-            svg.style.top = `${from - tuck}px`;
+        svg.setAttribute('width', container.scrollWidth);
+        svg.setAttribute('height', container.scrollHeight);
+        svg.style.left = '0';
+        svg.style.top = '0';
+        paths.forEach(d => {
+            const path = document.createElementNS(ns, 'path');
+            path.setAttribute('d', d);
+            path.setAttribute('fill', fill);
             svg.appendChild(path);
-        } else {
-            // Height of the pill's semicircular end at `tuck` px in from its tip
-            const r = thickness / 2;
-            const endHeight = 2 * Math.sqrt(r * r - (r - tuck) * (r - tuck));
-            const narrowest = thickness * 0.3;
-            const curve = endHeight - narrowest; // quadratic control offset (curve depth = half)
-            const w = length, h = endHeight, mid = w / 2;
-            path.setAttribute('d', `M0,0 Q${mid},${curve} ${w},0 V${h} Q${mid},${h - curve} 0,${h} Z`);
-            svg.setAttribute('width', w);
-            svg.setAttribute('height', h);
-            svg.style.left = `${from - tuck}px`;
-            svg.style.top = `${center - h / 2}px`;
-            svg.appendChild(path);
-        }
-        return svg;
+        });
+        container.appendChild(svg);
     }
-    
+
+    /**
+     * Between rows. Each side starts flat along the upper chip's bottom edge,
+     * curves down into a waist half the chip height wide, and flattens out
+     * again along the lower chip's top edge — so it reads as growing out of
+     * the outline rather than a separate piece. Returns null if the chips
+     * don't overlap enough (the flat part of a pill excludes its round ends).
+     */
+    verticalNeck(a, b) {
+        const flatLeft = Math.max(a.left, b.left) + a.height / 2;
+        const flatRight = Math.min(a.right, b.right) - a.height / 2;
+        const available = (flatRight - flatLeft) / 2;
+        const halfWaist = a.height * 0.25;
+        if (available < halfWaist + 3) return null;
+        const flare = Math.min(10, b.top - a.bottom, available - halfWaist);
+        const cx = (flatLeft + flatRight) / 2;
+        const y0 = a.bottom, y1 = b.top, ym = (y0 + y1) / 2;
+        const L = cx - halfWaist, R = cx + halfWaist, k = 0.55;
+        const bend = (ym - y0) * (1 - k);
+        return [
+            `M${L - flare},${y0 - 2}`, `L${L - flare},${y0}`,
+            `C${L - flare + flare * k},${y0} ${L},${ym - bend} ${L},${ym}`,
+            `C${L},${ym + bend} ${L - flare + flare * k},${y1} ${L - flare},${y1}`,
+            `L${L - flare},${y1 + 2}`, `L${R + flare},${y1 + 2}`, `L${R + flare},${y1}`,
+            `C${R + flare - flare * k},${y1} ${R},${ym + bend} ${R},${ym}`,
+            `C${R},${ym - bend} ${R + flare - flare * k},${y0} ${R + flare},${y0}`,
+            `L${R + flare},${y0 - 2}`, 'Z'
+        ].join(' ');
+    }
+
+    /**
+     * Between pills side by side. Each side leaves the left pill's rounded
+     * end along its curve (tangent to it), dips to a waist ~45% of the pill's
+     * height, and enters the right pill's rounded end the same way. The
+     * closing edges are chords inside the pills, hidden behind them.
+     */
+    sidewaysNeck(a, b) {
+        const r = a.height / 2;
+        const cy = a.top + r;
+        const halfWaist = a.height * 0.22;
+        const leave = Math.min(halfWaist + 6, r * 0.9);       // where the neck leaves each end, above/below the middle
+        const sin = leave / r, cos = Math.sqrt(1 - sin * sin);
+        const ax = a.right - r, bx = b.left + r;              // centres of the two rounded ends
+        const mx = (a.right + b.left) / 2;
+        const pA = [ax + r * cos, cy], pB = [bx - r * cos, cy];  // x of the leave points
+        const k1 = Math.hypot(mx - pA[0], leave - halfWaist) * 0.45;
+        const k2 = (mx - pA[0]) * 0.5;
+        const top = y => cy - y, bot = y => cy + y;
+        return [
+            `M${pA[0]},${top(leave)}`,
+            // left end → top of the waist (tangent to the circle, then flat at the waist)
+            `C${pA[0] + sin * k1},${top(leave) + cos * k1} ${mx - k2},${top(halfWaist)} ${mx},${top(halfWaist)}`,
+            `C${mx + k2},${top(halfWaist)} ${pB[0] - sin * k1},${top(leave) + cos * k1} ${pB[0]},${top(leave)}`,
+            `L${pB[0]},${bot(leave)}`,
+            `C${pB[0] - sin * k1},${bot(leave) - cos * k1} ${mx + k2},${bot(halfWaist)} ${mx},${bot(halfWaist)}`,
+            `C${mx - k2},${bot(halfWaist)} ${pA[0] + sin * k1},${bot(leave) - cos * k1} ${pA[0]},${bot(leave)}`,
+            'Z'
+        ].join(' ');
+    }
+
     /** "Mexican, Pizza" or "Food" */
     describeCuisines(selection) {
         return selection.cuisines.length

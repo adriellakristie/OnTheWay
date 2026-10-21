@@ -609,7 +609,7 @@ body {
     position: relative; /* anchors the .chip-link connectors */
     display: flex;
     flex-wrap: wrap;
-    gap: 18px 10px; /* room for the connectors between selected chips (rows get the taller neck) */
+    gap: 10px; /* the necks between selected chips fill these gaps */
 }
 
 /* Selected chips sit above the connectors that join them */
