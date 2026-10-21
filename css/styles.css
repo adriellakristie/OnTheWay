@@ -618,13 +618,40 @@ body {
     z-index: 1;
 }
 
-/* No fade-in: it can stall part-way (seen in headless Chrome), leaving a
-   pale connector, and the chip itself changes colour instantly anyway. */
 .chip-link {
     position: absolute;
     z-index: 0;
     pointer-events: none;
     overflow: visible;
+}
+
+/* Micro-animation: a neck that just formed stretches open from a thin line
+   with a little spring. Transform only (no fade): an opacity fade once
+   stalled part-way in headless Chrome and left a pale neck. */
+.chip-neck-enter {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: chip-neck-open-x 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+.chip-neck-enter-y {
+    animation-name: chip-neck-open-y; /* between rows: widens */
+}
+
+@keyframes chip-neck-open-y {
+    from { transform: scaleX(0.08); }
+    to { transform: scaleX(1); }
+}
+
+@keyframes chip-neck-open-x {
+    from { transform: scaleY(0.08); } /* side by side: thickens */
+    to { transform: scaleY(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .chip-neck-enter {
+        animation: none;
+    }
 }
 
 /* "×" on selected cuisines (not on "Anything") — tap again to remove */

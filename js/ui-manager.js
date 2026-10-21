@@ -188,10 +188,14 @@ class UIManager {
     }
     
     /**
-     * Join neighbouring selected cuisine chips with a "neck" that flows out
-     * of their edges (like a metaball): sideways between chips next to each
-     * other in a row, and vertically between rows where chips overlap.
-     * Drawn as one SVG behind the chips, in the selected chips' fill.
+     * Join neighbouring selected cuisine chips with a "neck" that grows out
+     * of their edges, so a multi-selection reads as one blob: vertically
+     * between rows where chips overlap, and sideways between chips next to
+     * each other. Necks are wide and shallow — each side is a quarter
+     * ellipse that leaves the pill edge flat and sweeps into the waist, so
+     * the gaps beside a neck look like long, flat ovals.
+     * Drawn as one SVG behind the chips, in the selected fill. Necks that
+     * weren't there before stretch open (see .chip-neck-enter in CSS).
      * Call after the chips are laid out (rendered and visible).
      */
     drawChipConnections(container) {
@@ -200,6 +204,7 @@ class UIManager {
         if (!container.offsetParent) return; // hidden — nothing laid out yet
 
         const chips = [...container.querySelectorAll('.chip')].map(el => ({
+            id: el.dataset.cuisine,
             selected: el.getAttribute('aria-pressed') === 'true',
             left: el.offsetLeft,
             top: el.offsetTop,
@@ -208,21 +213,27 @@ class UIManager {
             height: el.offsetHeight
         }));
         const fill = getComputedStyle(container.querySelector('.chip[aria-pressed="true"]') || container).backgroundColor;
-        const paths = [];
+        const necks = [];
 
         chips.forEach((a, i) => {
             if (!a.selected) return;
-            // Sideways: the next chip in the same row
             const next = chips[i + 1];
-            if (next && next.selected && next.top === a.top) paths.push(this.sidewaysNeck(a, next));
-            // Vertically: selected chips in the row directly below that overlap this one
+            if (next && next.selected && next.top === a.top) {
+                necks.push({ key: `x:${a.id}:${next.id}`, axis: 'x', d: this.sidewaysNeck(a, next) });
+            }
             const rowBelowTop = Math.min(...chips.filter(c => c.top > a.top).map(c => c.top));
             chips.filter(b => b.selected && b.top === rowBelowTop).forEach(b => {
-                const neck = this.verticalNeck(a, b);
-                if (neck) paths.push(neck);
+                const d = this.verticalNeck(a, b);
+                if (d) necks.push({ key: `y:${a.id}:${b.id}`, axis: 'y', d });
             });
         });
-        if (!paths.length) return;
+
+        // Only necks that just formed animate. Kept on the manager, not the
+        // container: every tap re-renders the panel (a new container), and
+        // existing necks shouldn't replay.
+        const before = this.neckKeys || new Set();
+        this.neckKeys = new Set(necks.map(n => n.key));
+        if (!necks.length) return;
 
         const ns = 'http://www.w3.org/2000/svg';
         const svg = document.createElementNS(ns, 'svg');
@@ -232,70 +243,66 @@ class UIManager {
         svg.setAttribute('height', container.scrollHeight);
         svg.style.left = '0';
         svg.style.top = '0';
-        paths.forEach(d => {
+        necks.forEach(neck => {
             const path = document.createElementNS(ns, 'path');
-            path.setAttribute('d', d);
+            path.setAttribute('d', neck.d);
             path.setAttribute('fill', fill);
+            if (!before.has(neck.key)) path.setAttribute('class', `chip-neck-enter chip-neck-enter-${neck.axis}`);
             svg.appendChild(path);
         });
         container.appendChild(svg);
     }
 
     /**
-     * Between rows. Each side starts flat along the upper chip's bottom edge,
-     * curves down into a waist half the chip height wide, and flattens out
-     * again along the lower chip's top edge — so it reads as growing out of
-     * the outline rather than a separate piece. Returns null if the chips
-     * don't overlap enough (the flat part of a pill excludes its round ends).
+     * Between rows: waist ~75% of the pill's height, each side sweeping out
+     * up to ~65% of the pill's height along the edge (less if the chips only
+     * overlap a little). Null if they don't overlap enough — only the flat
+     * part of a pill (not its round ends) can carry a neck.
      */
     verticalNeck(a, b) {
         const flatLeft = Math.max(a.left, b.left) + a.height / 2;
         const flatRight = Math.min(a.right, b.right) - a.height / 2;
         const available = (flatRight - flatLeft) / 2;
-        const halfWaist = a.height * 0.25;
-        if (available < halfWaist + 3) return null;
-        const flare = Math.min(10, b.top - a.bottom, available - halfWaist);
+        if (available < a.height * 0.3) return null;
+        const halfWaist = Math.min(a.height * 0.375, available * 0.5);
+        const sweep = Math.min(a.height * 0.65, available - halfWaist);
         const cx = (flatLeft + flatRight) / 2;
-        const y0 = a.bottom, y1 = b.top, ym = (y0 + y1) / 2;
-        const L = cx - halfWaist, R = cx + halfWaist, k = 0.55;
-        const bend = (ym - y0) * (1 - k);
+        const y0 = a.bottom, y1 = b.top, ym = (y0 + y1) / 2, rise = ym - y0;
+        const L = cx - halfWaist, R = cx + halfWaist, k = 0.552; // k: quarter-ellipse handle length
         return [
-            `M${L - flare},${y0 - 2}`, `L${L - flare},${y0}`,
-            `C${L - flare + flare * k},${y0} ${L},${ym - bend} ${L},${ym}`,
-            `C${L},${ym + bend} ${L - flare + flare * k},${y1} ${L - flare},${y1}`,
-            `L${L - flare},${y1 + 2}`, `L${R + flare},${y1 + 2}`, `L${R + flare},${y1}`,
-            `C${R + flare - flare * k},${y1} ${R},${ym + bend} ${R},${ym}`,
-            `C${R},${ym - bend} ${R + flare - flare * k},${y0} ${R + flare},${y0}`,
-            `L${R + flare},${y0 - 2}`, 'Z'
+            `M${L - sweep},${y0 - 2}`, `L${L - sweep},${y0}`,
+            `C${L - sweep + sweep * k},${y0} ${L},${ym - rise * k} ${L},${ym}`,
+            `C${L},${ym + rise * k} ${L - sweep + sweep * k},${y1} ${L - sweep},${y1}`,
+            `L${L - sweep},${y1 + 2}`, `L${R + sweep},${y1 + 2}`, `L${R + sweep},${y1}`,
+            `C${R + sweep - sweep * k},${y1} ${R},${ym + rise * k} ${R},${ym}`,
+            `C${R},${ym - rise * k} ${R + sweep - sweep * k},${y0} ${R + sweep},${y0}`,
+            `L${R + sweep},${y0 - 2}`, 'Z'
         ].join(' ');
     }
 
     /**
-     * Between pills side by side. Each side leaves the left pill's rounded
-     * end along its curve (tangent to it), dips to a waist ~45% of the pill's
-     * height, and enters the right pill's rounded end the same way. The
-     * closing edges are chords inside the pills, hidden behind them.
+     * Side by side: the same quarter-ellipse sides, leaving each pill's
+     * rounded end along its curve (tangent to it) and meeting in a waist
+     * ~55% of the pill's height. Closing edges are chords inside the pills.
      */
     sidewaysNeck(a, b) {
         const r = a.height / 2;
         const cy = a.top + r;
-        const halfWaist = a.height * 0.22;
-        const leave = Math.min(halfWaist + 6, r * 0.9);       // where the neck leaves each end, above/below the middle
+        const halfWaist = a.height * 0.275;
+        const leave = r * 0.86;                               // where each side leaves the round end, from the middle
         const sin = leave / r, cos = Math.sqrt(1 - sin * sin);
         const ax = a.right - r, bx = b.left + r;              // centres of the two rounded ends
         const mx = (a.right + b.left) / 2;
-        const pA = [ax + r * cos, cy], pB = [bx - r * cos, cy];  // x of the leave points
-        const k1 = Math.hypot(mx - pA[0], leave - halfWaist) * 0.45;
-        const k2 = (mx - pA[0]) * 0.5;
+        const xA = ax + r * cos, xB = bx - r * cos;
+        const reach = (mx - xA) * 0.62, drop = (leave - halfWaist) * 0.9;
         const top = y => cy - y, bot = y => cy + y;
         return [
-            `M${pA[0]},${top(leave)}`,
-            // left end → top of the waist (tangent to the circle, then flat at the waist)
-            `C${pA[0] + sin * k1},${top(leave) + cos * k1} ${mx - k2},${top(halfWaist)} ${mx},${top(halfWaist)}`,
-            `C${mx + k2},${top(halfWaist)} ${pB[0] - sin * k1},${top(leave) + cos * k1} ${pB[0]},${top(leave)}`,
-            `L${pB[0]},${bot(leave)}`,
-            `C${pB[0] - sin * k1},${bot(leave) - cos * k1} ${mx + k2},${bot(halfWaist)} ${mx},${bot(halfWaist)}`,
-            `C${mx - k2},${bot(halfWaist)} ${pA[0] + sin * k1},${bot(leave) - cos * k1} ${pA[0]},${bot(leave)}`,
+            `M${xA},${top(leave)}`,
+            `C${xA + sin * drop},${top(leave) + cos * drop} ${mx - reach},${top(halfWaist)} ${mx},${top(halfWaist)}`,
+            `C${mx + reach},${top(halfWaist)} ${xB - sin * drop},${top(leave) + cos * drop} ${xB},${top(leave)}`,
+            `L${xB},${bot(leave)}`,
+            `C${xB - sin * drop},${bot(leave) - cos * drop} ${mx + reach},${bot(halfWaist)} ${mx},${bot(halfWaist)}`,
+            `C${mx - reach},${bot(halfWaist)} ${xA + sin * drop},${bot(leave) - cos * drop} ${xA},${bot(leave)}`,
             'Z'
         ].join(' ');
     }
