@@ -177,6 +177,11 @@ async function geocodeAddress(address, token) {
         : nycFeatures.find(f => normalizeName(f.properties.name) === typedName);
 
     if (!chosen) {
+        // The best match being in NYC means the place just wasn't recognised —
+        // saying "outside our service area" there was misleading.
+        if (isFeatureInNYC(features[0])) {
+            throw new Error(`Couldn't find "${address}" in NYC. Try its street address, or pick it from the suggestions as you type.`);
+        }
         throw new Error(`"${address}" is outside our service area. Please enter an address in NYC (Manhattan, Brooklyn, Queens, the Bronx, or Staten Island).`);
     }
 
@@ -205,7 +210,8 @@ function normalizeName(name) {
 const GENERIC_PLACE_WORDS = new Set([
     'the', 'and', 'new', 'york', 'street', 'ave', 'avenue', 'stadium', 'park', 'center', 'centre',
     'station', 'airport', 'bridge', 'museum', 'university', 'mall', 'terminal', 'square', 'plaza',
-    'building', 'bldg', 'hotel'
+    'building', 'bldg', 'hotel',
+    'store', 'shop' // "Strand Book Store" matched an unrelated "Tamashii Nations Store"
 ]);
 
 const distinctiveWords = text => normalizeName(text).split(' ')

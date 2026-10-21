@@ -2,8 +2,9 @@
 // Pure data + small helpers — no DOM. Loaded before mapbox-api.js.
 
 /**
- * Travel modes (Mapbox Directions profiles). Subway isn't here because
- * Mapbox has no transit routing.
+ * Travel modes. Car / Walk / Bike are Mapbox Directions profiles. Subway is
+ * routed in the browser on MTA data (js/subway-router.js); its `profile` is
+ * used for the walks to and from stations, where its food stops are.
  *  - routeBufferKm: how far off the path a place can be and still count as
  *    "on the way" (a walker won't go as far out of their way as a driver)
  *  - searchRadiusM: radius of each Mapbox search circle along the route
@@ -11,8 +12,12 @@
 const TRAVEL_MODES = {
     driving: { label: 'Car', profile: 'driving', routeBufferKm: 0.5, searchRadiusM: 1500, maxDetourMinutes: 10 },
     walking: { label: 'Walk', profile: 'walking', routeBufferKm: 0.25, searchRadiusM: 800, maxDetourMinutes: 10 },
-    cycling: { label: 'Bike', profile: 'cycling', routeBufferKm: 0.35, searchRadiusM: 1000, maxDetourMinutes: 10 }
+    cycling: { label: 'Bike', profile: 'cycling', routeBufferKm: 0.35, searchRadiusM: 1000, maxDetourMinutes: 10 },
+    subway: { label: 'Subway', profile: 'walking', transit: true, routeBufferKm: 0.3, searchRadiusM: 600, maxDetourMinutes: 10 }
 };
+
+/** On the subway, food is only near your first and last stations (no hopping off mid-route). */
+const SUBWAY_SEGMENTS = ['beginning', 'end', 'anytime'];
 const DEFAULT_TRAVEL_MODE = 'driving';
 
 /**

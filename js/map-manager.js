@@ -150,10 +150,76 @@ class MapManager {
     }
     
     /**
-     * Remove the route, its highlighted segment and the search circles.
+     * Remove the route (or subway trip), its highlighted segment and the search circles.
      */
     clearRoute() {
-        ['route-segment', 'route', 'search-circles'].forEach(id => this.removeLayerAndSource(id));
+        ['route-segment', 'route', 'search-circles', 'subway-stations', 'subway-ride', 'subway-ride-casing', 'subway-walk']
+            .forEach(id => this.removeLayerAndSource(id));
+        ['subway-trip'].forEach(id => this.map.getSource(id) && this.map.removeSource(id));
+    }
+
+    /**
+     * Draw a subway trip: walks dashed, each ride in its line's MTA colour
+     * (with a white casing so it reads over the map), and dots at the
+     * stations where you board, change and get off.
+     */
+    displaySubwayTrip(legs) {
+        this.clearRoute();
+        const features = [];
+        legs.forEach(leg => {
+            if (leg.type === 'walk') {
+                features.push({ type: 'Feature', properties: { kind: 'walk' }, geometry: leg.geometry });
+            } else if (leg.type === 'ride') {
+                features.push({ type: 'Feature', properties: { kind: 'ride', color: leg.color }, geometry: leg.geometry });
+                [leg.board, leg.alight].forEach(station => features.push({
+                    type: 'Feature',
+                    properties: { kind: 'station', color: leg.color, name: station.name },
+                    geometry: { type: 'Point', coordinates: [station.lon, station.lat] }
+                }));
+            }
+        });
+        this.map.addSource('subway-trip', { type: 'geojson', data: { type: 'FeatureCollection', features } });
+        this.map.addLayer({
+            id: 'subway-walk', type: 'line', source: 'subway-trip',
+            filter: ['==', ['get', 'kind'], 'walk'],
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: { 'line-color': '#582c39', 'line-width': 4, 'line-dasharray': [0.1, 1.8] }
+        });
+        this.map.addLayer({
+            id: 'subway-ride-casing', type: 'line', source: 'subway-trip',
+            filter: ['==', ['get', 'kind'], 'ride'],
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: { 'line-color': '#ffffff', 'line-width': 9 }
+        });
+        this.map.addLayer({
+            id: 'subway-ride', type: 'line', source: 'subway-trip',
+            filter: ['==', ['get', 'kind'], 'ride'],
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: { 'line-color': ['get', 'color'], 'line-width': 5 }
+        });
+        this.map.addLayer({
+            id: 'subway-stations', type: 'circle', source: 'subway-trip',
+            filter: ['==', ['get', 'kind'], 'station'],
+            paint: { 'circle-radius': 6, 'circle-color': '#ffffff', 'circle-stroke-width': 3, 'circle-stroke-color': ['get', 'color'] }
+        });
+    }
+
+    /**
+     * Highlight some lines (e.g. the walk to your first station for
+     * "Beginning") the same way as highlightRouteSegment does for a route.
+     */
+    highlightLines(coordinateLists) {
+        this.removeLayerAndSource('route-segment');
+        if (!coordinateLists.length) return;
+        this.map.addSource('route-segment', {
+            type: 'geojson',
+            data: { type: 'Feature', properties: {}, geometry: { type: 'MultiLineString', coordinates: coordinateLists } }
+        });
+        this.map.addLayer({
+            id: 'route-segment', type: 'line', source: 'route-segment',
+            layout: { 'line-join': 'round', 'line-cap': 'round' },
+            paint: { 'line-color': '#99a631', 'line-width': 11, 'line-opacity': 0.75 }
+        }, this.map.getLayer('subway-walk') ? 'subway-walk' : undefined);
     }
     
     /**

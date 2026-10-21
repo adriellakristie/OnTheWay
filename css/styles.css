@@ -765,6 +765,75 @@ body {
     color: rgba(88, 44, 57, 0.6);
 }
 
+/* ---------- Subway trip ---------- */
+
+/* MTA-style line bullet */
+.line-bullet {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 4px;
+    border-radius: 999px;
+    font-family: Helvetica, Arial, sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    vertical-align: middle;
+}
+
+.itinerary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 6px;
+    margin-top: 6px;
+    font-size: 13px;
+    color: rgba(88, 44, 57, 0.75);
+}
+
+.itinerary-ride {
+    font-weight: 700;
+    color: var(--color-maroon);
+}
+
+.itinerary-sep {
+    opacity: 0.5;
+}
+
+.itinerary-next {
+    margin-top: 6px;
+    font-size: 13px;
+    color: rgba(88, 44, 57, 0.75);
+}
+
+.live-badge,
+.schedule-badge {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    vertical-align: 1px;
+}
+
+.live-badge {
+    background: rgba(153, 166, 49, 0.22);
+    color: var(--color-olive-dark);
+}
+
+.schedule-badge {
+    background: rgba(88, 44, 57, 0.1);
+    color: rgba(88, 44, 57, 0.7);
+}
+
+/* Subway: Beginning / End / Anytime (no Middle) */
+.segment-options-3 {
+    grid-template-columns: repeat(3, 1fr);
+}
+
 /* Phone-only pieces (see the phone media query) */
 .trip-pill,
 .sheet-grip {
@@ -1088,5 +1157,28 @@ body {
     .mode-svg {
         width: 18px;
         height: 18px;
+    }
+
+    /* Four travel modes + Plan trip in one row: icons only (labels stay for screen readers) */
+    .mode-btn .mode-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+    }
+
+    .mode-btn {
+        padding: 5px 0; /* row stays no taller than the Plan trip button */
+    }
+
+    .mode-svg {
+        width: 20px;
+        height: 20px;
+    }
+
+    .segment-options.segment-options-3 {
+        grid-template-columns: repeat(3, 1fr);
     }
 }

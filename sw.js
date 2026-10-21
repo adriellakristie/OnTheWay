@@ -2,10 +2,10 @@
 // - App files: network-first, so new deploys show up on the next launch,
 //   with the cached copy as an offline fallback.
 // - Versioned CDN libraries (Mapbox GL, Turf, fonts): cache-first.
-// - Live data (Mapbox APIs, map tiles, OpenStreetMap): never cached here —
+// - Live data (Mapbox APIs, map tiles, OpenStreetMap, MTA live arrivals): never cached here —
 //   routes and restaurants must be fresh, and Mapbox's terms restrict caching.
 // Bump CACHE_VERSION when the list of app files changes.
-const CACHE_VERSION = 'v3';
+const CACHE_VERSION = 'v4';
 const APP_CACHE = `ontheway-app-${CACHE_VERSION}`;
 const LIB_CACHE = `ontheway-libs-${CACHE_VERSION}`;
 
@@ -21,6 +21,9 @@ const APP_SHELL = [
     '/js/nyc-borough-geojson.js',
     '/js/borough-utils.js',
     '/js/mapbox-api.js',
+    '/js/mta-live.js',
+    '/js/subway-router.js',
+    '/data/subway-graph.json',
     '/js/map-manager.js',
     '/js/ui-manager.js',
     '/js/autocomplete.js',

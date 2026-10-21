@@ -22,6 +22,9 @@ const MODE_ICONS = {
             <path d="M11 14.6 9.2 21"/>
         </g>
     </svg>`,
+    subway: `<svg viewBox="0 0 24 24" class="mode-svg" aria-hidden="true">
+        <path fill="currentColor" fill-rule="evenodd" d="M8.2 2.5h7.6c2.4 0 4.2 1.9 4.2 4.2v8.1c0 1.6-1 3-2.4 3.6l1.9 2.6c.4.5 0 1.2-.6 1.2h-.4c-.3 0-.6-.1-.8-.4l-2.3-3.1H8.6l-2.3 3.1c-.2.3-.5.4-.8.4h-.4c-.6 0-1-.7-.6-1.2l1.9-2.6C5 17.8 4 16.4 4 14.8V6.7c0-2.3 1.8-4.2 4.2-4.2zM7.7 5.7c-.4 0-.7.3-.7.7v4.2c0 .4.3.7.7.7h8.6c.4 0 .7-.3.7-.7V6.4c0-.4-.3-.7-.7-.7zM7 14.6a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0zM14.2 14.6a1.4 1.4 0 1 0 2.8 0a1.4 1.4 0 1 0-2.8 0z"/>
+    </svg>`,
     cycling: `<svg viewBox="0 0 24 24" class="mode-svg" aria-hidden="true">
         <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="5.6" cy="16" r="3.6" stroke-width="2.4"/>
@@ -86,10 +89,50 @@ class UIManager {
     
     /** "[bike icon] 32 min · 6.6 mi by bike" */
     describeTrip(trip) {
-        const mode = TRAVEL_MODES[trip.mode];
+        if (trip.route.subway) return this.describeSubwayTrip(trip);
         const miles = (trip.route.distance / 1609.34).toFixed(1);
         const by = { driving: 'by car', walking: 'on foot', cycling: 'by bike' }[trip.mode];
         return `<span class="trip-mode-icon">${MODE_ICONS[trip.mode]}</span><strong>${formatDuration(trip.route.duration)}</strong> · ${miles} mi ${by}`;
+    }
+
+    /** MTA-style line bullet: a coloured circle with the line's letter/number. */
+    lineBullet(leg) {
+        return `<span class="line-bullet" style="background:${leg.color};color:${leg.textColor}" aria-label="${this.escapeHtml(leg.label)} train">${this.escapeHtml(leg.label.replace(/X$/, ''))}</span>`;
+    }
+
+    /**
+     * "[train] 33 min · walk 3 min › (D) 16 min › walk 4 min" and a line about when
+     * the first train leaves — live ("Next D in 2 min · live") or estimated.
+     */
+    describeSubwayTrip(trip) {
+        const { legs, live } = trip.route.subway;
+        const minutes = s => Math.max(1, Math.round(s / 60));
+        const steps = legs.map(leg => {
+            if (leg.type === 'walk') return `<span class="itinerary-walk">walk ${minutes(leg.seconds)} min</span>`;
+            if (leg.type === 'ride') return `${this.lineBullet(leg)}<span class="itinerary-ride">${minutes(leg.rideSeconds)} min</span>`;
+            return '';
+        }).filter(Boolean).join('<span class="itinerary-sep" aria-hidden="true">›</span>');
+
+        const first = legs.find(leg => leg.type === 'ride');
+        const wait = minutes(first.waitSeconds);
+        const next = first.waitIsLive
+            ? `Next ${this.escapeHtml(first.label)} from ${this.escapeHtml(first.board.name)} in ${first.waitSeconds < 60 ? 'under a minute' : `${wait} min`} <span class="live-badge">live</span>`
+            : `${this.escapeHtml(first.label)} trains from ${this.escapeHtml(first.board.name)} about every ${wait * 2} min <span class="schedule-badge">timetable</span>`;
+
+        return `
+            <span class="trip-mode-icon">${MODE_ICONS.subway}</span><strong>${formatDuration(trip.route.duration)}</strong>
+            <div class="itinerary">${steps}</div>
+            <div class="itinerary-next">${next}</div>
+        `;
+    }
+
+    /** Subway: "near 161 St-Yankee Stadium" for Beginning, the exit station for End. */
+    describeSubwaySegment(trip, key) {
+        const legs = trip.route.subway.legs;
+        const firstStation = legs[0].to.name, lastStation = legs[legs.length - 1].from.name;
+        if (key === 'beginning') return `near ${firstStation}`;
+        if (key === 'end') return `near ${lastStation}`;
+        return 'either station';
     }
     
     /**
@@ -110,10 +153,14 @@ class UIManager {
      * Step 2 panel: when to eat + what you're craving.
      */
     renderTripOptions(trip, selection) {
-        const segments = Object.entries(TRIP_SEGMENTS).map(([key, seg]) => `
+        // On the subway you can only eat near your first or last station
+        const subway = !!trip.route.subway;
+        const segments = Object.entries(TRIP_SEGMENTS)
+            .filter(([key]) => !subway || SUBWAY_SEGMENTS.includes(key))
+            .map(([key, seg]) => `
             <button type="button" class="segment-btn" data-segment="${key}" role="radio" aria-checked="${key === selection.segment}">
                 <span class="segment-label">${seg.label}</span>
-                <span class="segment-time">${describeSegmentTime(key, trip.route.duration)}</span>
+                <span class="segment-time">${this.escapeHtml(subway ? this.describeSubwaySegment(trip, key) : describeSegmentTime(key, trip.route.duration))}</span>
             </button>
         `).join('');
         
@@ -131,7 +178,7 @@ class UIManager {
                 <div class="trip-summary">${this.describeTrip(trip)}</div>
             </div>
             <h3 class="option-heading">When do you want to eat?</h3>
-            <div class="segment-options" role="radiogroup" aria-label="When do you want to eat?">${segments}</div>
+            <div class="segment-options${subway ? ' segment-options-3' : ''}" role="radiogroup" aria-label="When do you want to eat?">${segments}</div>
             <h3 class="option-heading">What are you craving? <span class="option-hint">Pick as many as you like</span></h3>
             <div class="cuisine-chips" role="group" aria-label="Cuisines">${chips}</div>
             <div class="find-food-bar">
@@ -254,8 +301,8 @@ class UIManager {
      */
     displayResultsSummary(trip, selection, count) {
         const when = selection.segment === 'anytime'
-            ? 'Anytime'
-            : `${TRIP_SEGMENTS[selection.segment].label} · ${describeSegmentTime(selection.segment, trip.route.duration)}`;
+            ? (trip.route.subway ? 'Near either station' : 'Anytime')
+            : `${TRIP_SEGMENTS[selection.segment].label} · ${trip.route.subway ? this.describeSubwaySegment(trip, selection.segment) : describeSegmentTime(selection.segment, trip.route.duration)}`;
         return `
             <div class="results-filters">${this.escapeHtml(this.describeCuisines(selection))} · ${when}</div>
             <div class="trip-summary">${this.describeTrip(trip)}</div>
@@ -284,7 +331,9 @@ class UIManager {
         
         const tags = [
             option.cuisineLabel ? `<span class="food-tag">${this.escapeHtml(option.cuisineLabel)}</span>` : '',
-            `<span class="food-tag food-tag-time">~${option.minutesIntoTrip} min in</span>`
+            option.stationNote
+                ? `<span class="food-tag food-tag-time">${this.escapeHtml(option.stationNote)}</span>`
+                : `<span class="food-tag food-tag-time">~${option.minutesIntoTrip} min in</span>`
         ].join('');
         
         return `

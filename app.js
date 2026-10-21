@@ -194,7 +194,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (segmentButton) {
             selection.segment = segmentButton.dataset.segment;
-            mapManager.highlightRouteSegment(trip.routeLine, trip.routeLengthKm, TRIP_SEGMENTS[selection.segment].range);
+            highlightChosenSegment();
             renderTripOptions();
         } else if (cuisineChip) {
             toggleCuisine(cuisineChip.dataset.cuisine);
@@ -315,7 +315,12 @@ async function planTrip() {
         const startCoords = await resolvePlace(startInput);
         const endCoords = await resolvePlace(endInput);
         const mode = selection.mode;
-        const route = await getRoute(startCoords, endCoords, CONFIG.MAPBOX_TOKEN, TRAVEL_MODES[mode].profile);
+        // Subway trips are routed in the browser on MTA data, with live arrivals
+        const route = TRAVEL_MODES[mode].transit
+            ? await getSubwayRoute(startCoords, endCoords, CONFIG.MAPBOX_TOKEN)
+            : await getRoute(startCoords, endCoords, CONFIG.MAPBOX_TOKEN, TRAVEL_MODES[mode].profile);
+        // No middle-of-the-ride stops on the subway
+        if (route.subway && !SUBWAY_SEGMENTS.includes(selection.segment)) selection.segment = 'anytime';
 
         const routeLine = turf.lineString(route.geometry.coordinates);
         trip = { startCoords, endCoords, route, mode, routeLine, routeLengthKm: turf.length(routeLine, { units: 'kilometers' }) };
@@ -341,7 +346,15 @@ async function planTrip() {
         mapManager.fitBounds(route.geometry.coordinates, getMapPadding());
         uiManager.hideLoading();
     } catch (error) {
-        showFriendlyError(error);
+        if (error.walkInstead) {
+            // e.g. two blocks apart: walking beats any train
+            uiManager.showError(`${error.message} Switched to Walk.`);
+            selection.mode = 'walking';
+            uiManager.renderModeToggle(modeToggle, selection.mode);
+            setTimeout(planTrip, 0);
+        } else {
+            showFriendlyError(error);
+        }
     } finally {
         findBtn.disabled = false;
     }
@@ -377,7 +390,7 @@ function showTripOptions() {
     sidebar.classList.remove('sheet-results');
     renderTripOptions();
     mapManager.clearMarkers('food');
-    mapManager.highlightRouteSegment(trip.routeLine, trip.routeLengthKm, TRIP_SEGMENTS[selection.segment].range);
+    highlightChosenSegment();
     sidebar.scrollTop = 0;
     sidebar.classList.add('visible');
 }
@@ -385,6 +398,24 @@ function showTripOptions() {
 function renderTripOptions() {
     tripOptionsPanel.innerHTML = uiManager.renderTripOptions(trip, selection);
     uiManager.drawChipConnections(tripOptionsPanel.querySelector('.cuisine-chips'));
+}
+
+/** Show on the map where the chosen "when to eat" applies. */
+function highlightChosenSegment() {
+    if (trip.route.subway) {
+        mapManager.highlightLines(subwayWalksFor(selection.segment).map(leg => leg.geometry.coordinates));
+    } else {
+        mapManager.highlightRouteSegment(trip.routeLine, trip.routeLengthKm, TRIP_SEGMENTS[selection.segment].range);
+    }
+}
+
+/** Subway: the walks where food can be — to your first station, from your last, or both. */
+function subwayWalksFor(segment) {
+    const legs = trip.route.subway.legs;
+    const walkIn = legs[0], walkOut = legs[legs.length - 1];
+    if (segment === 'beginning') return [walkIn];
+    if (segment === 'end') return [walkOut];
+    return [walkIn, walkOut];
 }
 
 /** Step 3: search the chosen stretch of the trip and show results. */
@@ -396,7 +427,7 @@ async function findFood() {
     uiManager.showLoading(uiManager.describeSearch(selection));
 
     try {
-        const foodOptions = await findFoodAlongRoute(selection);
+        const foodOptions = trip.route.subway ? await findFoodNearSubwayStations(selection) : await findFoodAlongRoute(selection);
         displayFoodOptions(foodOptions);
         uiManager.hideLoading();
     } catch (error) {
@@ -501,7 +532,8 @@ function setUpResultsSheet() {
 // Display route on map
 function displayRouteOnMap() {
     const { route, startCoords, endCoords } = trip;
-    mapManager.displayRoute(route);
+    if (route.subway) mapManager.displaySubwayTrip(route.subway.legs);
+    else mapManager.displayRoute(route);
 
     // Add start marker
     mapManager.addMarker(startCoords.lon, startCoords.lat, {
@@ -611,6 +643,93 @@ async function findFoodAlongRoute({ segment, cuisines }) {
     return topResults;
 }
 
+/**
+ * Subway: food near your first and/or last station — along the walk to the
+ * first station (eat before boarding) and the walk from the last one (eat
+ * after getting off). No hopping off mid-route, so no extra fare.
+ * Detour = extra walking, plus — before boarding — waiting for a later
+ * train, using live arrivals when there are some.
+ */
+async function findFoodNearSubwayStations({ segment, cuisines }) {
+    const mode = TRAVEL_MODES.subway;
+    const walks = subwayWalksFor(segment);
+    const legs = trip.route.subway.legs;
+    const firstRide = legs.find(leg => leg.type === 'ride');
+    const lastRide = [...legs].reverse().find(leg => leg.type === 'ride');
+    const categoryIds = mapboxCategoriesFor(cuisines);
+    const maxPoints = Math.max(2, Math.min(6, Math.floor((CONFIG.MAX_CATEGORY_SEARCHES || 40) / walks.length / categoryIds.length)));
+    const perWalkLimit = Math.ceil((CONFIG.FOOD_DISPLAY_LIMIT || 15) / walks.length);
+    const startUnix = Math.floor(Date.now() / 1000);
+
+    const perWalk = await Promise.all(walks.map(async (walk) => {
+        const isWalkIn = walk === legs[0];
+        const line = turf.lineString(walk.geometry.coordinates);
+        const lengthKm = turf.length(line, { units: 'kilometers' });
+        const searchPoints = sampleSearchPoints(line, lengthKm, [0, 1], mode.searchRadiusM / 1000, maxPoints);
+        if (typeof mapManager.addSearchRadiusCircles === 'function') mapManager.addSearchRadiusCircles(searchPoints, mode.searchRadiusM);
+
+        const { restaurants, stats } = await fetchRestaurantsAlongRoute({
+            searchPoints,
+            routeCoordinates: walk.geometry.coordinates,
+            token: CONFIG.MAPBOX_TOKEN,
+            pointRadius: mode.searchRadiusM,
+            routeRadius: mode.routeBufferKm * 1000,
+            categoryIds,
+            cuisineIds: cuisines
+        });
+        lastSourceStats = stats;
+
+        const nearWalk = restaurants
+            .filter(r => isPointInNYC(r.lat, r.lon))
+            .map(r => ({ ...r, ...calculateRoutePosition(r.lon, r.lat, line, lengthKm) }))
+            .filter(r => r.distanceFromRouteKm <= mode.routeBufferKm);
+
+        const candidates = pickDetourCandidates(nearWalk, Math.ceil((CONFIG.MAX_DETOUR_CANDIDATES || 45) / walks.length));
+        const options = await Promise.all(candidates.map(async (r) => {
+            const withStop = await getRouteWithStop(walk.from, { lon: r.lon, lat: r.lat }, walk.to, CONFIG.MAPBOX_TOKEN, 'walking');
+            if (!withStop) return null;
+            const extraWalk = Math.max(0, withStop.duration - walk.seconds);
+            // Reaching the station later can mean waiting for a later train
+            let extraWait = 0;
+            if (isWalkIn && firstRide.waitIsLive && MtaLive.cache) {
+                const arriveLater = startUnix + walk.seconds + extraWalk;
+                const nextWait = MtaLive.nextDeparture(MtaLive.cache, firstRide.route, firstRide.platform, arriveLater);
+                if (nextWait !== null) {
+                    const plannedDeparture = startUnix + walk.seconds + firstRide.waitSeconds;
+                    extraWait = Math.max(0, arriveLater + nextWait - plannedDeparture - extraWalk);
+                }
+            }
+            const secondsIntoTrip = walk.startsAt + r.progressAlongRoute * walk.seconds;
+            return {
+                name: r.name,
+                address: r.address,
+                lon: r.lon,
+                lat: r.lat,
+                detourMinutes: Math.round((extraWalk + extraWait) / 60),
+                distanceFromRouteKm: r.distanceFromRouteKm,
+                progressAlongRoute: secondsIntoTrip / trip.route.duration,
+                minutesIntoTrip: Math.round(secondsIntoTrip / 60),
+                stationNote: isWalkIn
+                    ? `Before your ${firstRide.label} · ${walk.to.name}`
+                    : `After your ${lastRide.label} · ${walk.from.name}`,
+                source: r.source || 'unknown',
+                sources: r.sources || [r.source || 'unknown'],
+                cuisine: r.cuisine,
+                amenity: r.amenity,
+                categoryIds: r.categoryIds || [],
+                cuisineLabel: cuisineLabelFor(r, cuisines)
+            };
+        }));
+
+        return options
+            .filter(o => o && o.detourMinutes < mode.maxDetourMinutes)
+            .sort((a, b) => a.detourMinutes - b.detourMinutes || a.distanceFromRouteKm - b.distanceFromRouteKm)
+            .slice(0, perWalkLimit);
+    }));
+
+    return perWalk.flat().sort((a, b) => a.progressAlongRoute - b.progressAlongRoute);
+}
+
 // Calculate detour cost in minutes, using the trip's travel mode
 async function calculateDetour(placeLon, placeLat) {
     try {
@@ -650,7 +769,7 @@ function displayFoodOptions(options) {
         sidebar.classList.remove('sheet-slide-in');
         void sidebar.offsetWidth; // restart the animation
         sidebar.classList.add('sheet-slide-in');
-        mapManager.fitBounds(trip.route.geometry.coordinates, getMapPadding());
+        if (!trip.route.subway) mapManager.fitBounds(trip.route.geometry.coordinates, getMapPadding()); // subway: zoomed to the food below
     }
 
     if (options.length === 0) {
@@ -673,6 +792,13 @@ function displayFoodOptions(options) {
             group: 'food'
         });
     });
+
+    // Subway: the food is clustered around one or two stations, so zoom to
+    // it (and the walks) instead of the whole ride across the city.
+    if (trip.route.subway) {
+        const walkCoords = subwayWalksFor(selection.segment).flatMap(leg => leg.geometry.coordinates);
+        mapManager.fitBounds([...walkCoords, ...options.map(o => [o.lon, o.lat])], getMapPadding());
+    }
 
     // Add click handlers to food items
     foodList.querySelectorAll('.food-item').forEach((item, index) => {
