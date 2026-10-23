@@ -14,8 +14,10 @@ const CONFIG = {
     // Restaurant search settings
     // (search radius, how far off the route counts as "on the way", and max
     // detour are per travel mode — see TRAVEL_MODES in js/trip-options.js)
-    MAX_DETOUR_CANDIDATES: 45, // Each candidate costs one Directions request
-    MAX_CATEGORY_SEARCHES: 40 // Mapbox requests per search (points × cuisine categories)
+    // Each candidate costs one Directions request (and time). 15 results are
+    // shown, so checking the best 20 by distance from the route is plenty.
+    MAX_DETOUR_CANDIDATES: 20,
+    MAX_CATEGORY_SEARCHES: 24 // Mapbox requests per search (points × cuisine categories)
 };
 
 // Note: CONFIG.MAPBOX_TOKEN geocoding/search area restriction now lives in

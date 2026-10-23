@@ -418,9 +418,29 @@ function subwayWalksFor(segment) {
     return [walkIn, walkOut];
 }
 
+// Recent searches: going back to the same trip + choices (e.g. via "Change")
+// shows the same results instantly, with no new requests. Subway results
+// expire sooner — live train times move on.
+const RESULTS_CACHE_MS = 10 * 60 * 1000, SUBWAY_RESULTS_CACHE_MS = 2 * 60 * 1000, RESULTS_CACHE_SIZE = 10;
+const resultsCache = new Map();
+
+function resultsCacheKey() {
+    const { startCoords: a, endCoords: b, mode } = trip;
+    return [mode, a.lon.toFixed(5), a.lat.toFixed(5), b.lon.toFixed(5), b.lat.toFixed(5),
+        selection.segment, [...selection.cuisines].sort().join(',')].join('|');
+}
+
 /** Step 3: search the chosen stretch of the trip and show results. */
 async function findFood() {
     if (!trip || !checkCanSearch()) return;
+
+    const key = resultsCacheKey();
+    const cached = resultsCache.get(key);
+    const maxAge = trip.route.subway ? SUBWAY_RESULTS_CACHE_MS : RESULTS_CACHE_MS;
+    if (cached && Date.now() - cached.at < maxAge) {
+        displayFoodOptions(cached.options);
+        return;
+    }
 
     const findFoodBtn = document.getElementById('findFoodBtn');
     if (findFoodBtn) findFoodBtn.disabled = true;
@@ -428,6 +448,8 @@ async function findFood() {
 
     try {
         const foodOptions = trip.route.subway ? await findFoodNearSubwayStations(selection) : await findFoodAlongRoute(selection);
+        resultsCache.set(key, { at: Date.now(), options: foodOptions });
+        if (resultsCache.size > RESULTS_CACHE_SIZE) resultsCache.delete(resultsCache.keys().next().value); // oldest
         displayFoodOptions(foodOptions);
         uiManager.hideLoading();
     } catch (error) {
@@ -559,7 +581,7 @@ async function findFoodAlongRoute({ segment, cuisines }) {
 
     // Every (search point × category) is one Mapbox request, so with many
     // cuisines picked, use fewer, wider-spaced points to stay in budget.
-    const maxPoints = Math.max(2, Math.min(12, Math.floor((CONFIG.MAX_CATEGORY_SEARCHES || 40) / categoryIds.length)));
+    const maxPoints = Math.max(2, Math.min(12, Math.floor((CONFIG.MAX_CATEGORY_SEARCHES || 24) / categoryIds.length)));
     const searchPoints = sampleSearchPoints(trip.routeLine, trip.routeLengthKm, range, mode.searchRadiusM / 1000, maxPoints);
     const segmentLine = turf.lineSliceAlong(trip.routeLine, range[0] * trip.routeLengthKm, range[1] * trip.routeLengthKm, { units: 'kilometers' });
 
@@ -608,7 +630,7 @@ async function findFoodAlongRoute({ segment, cuisines }) {
     // Each detour costs a Directions request, and OpenStreetMap alone can
     // return hundreds of places along a Manhattan route — so only the best
     // candidates (spread along the route) get a detour calculated.
-    const detourCandidates = pickDetourCandidates(onRouteRestaurants, CONFIG.MAX_DETOUR_CANDIDATES || 45);
+    const detourCandidates = pickDetourCandidates(onRouteRestaurants, CONFIG.MAX_DETOUR_CANDIDATES || 20);
 
     console.log(`💰 Calculating detours for ${detourCandidates.length} candidates...`);
 
@@ -657,7 +679,7 @@ async function findFoodNearSubwayStations({ segment, cuisines }) {
     const firstRide = legs.find(leg => leg.type === 'ride');
     const lastRide = [...legs].reverse().find(leg => leg.type === 'ride');
     const categoryIds = mapboxCategoriesFor(cuisines);
-    const maxPoints = Math.max(2, Math.min(6, Math.floor((CONFIG.MAX_CATEGORY_SEARCHES || 40) / walks.length / categoryIds.length)));
+    const maxPoints = Math.max(2, Math.min(6, Math.floor((CONFIG.MAX_CATEGORY_SEARCHES || 24) / walks.length / categoryIds.length)));
     const perWalkLimit = Math.ceil((CONFIG.FOOD_DISPLAY_LIMIT || 15) / walks.length);
     const startUnix = Math.floor(Date.now() / 1000);
 
@@ -684,7 +706,7 @@ async function findFoodNearSubwayStations({ segment, cuisines }) {
             .map(r => ({ ...r, ...calculateRoutePosition(r.lon, r.lat, line, lengthKm) }))
             .filter(r => r.distanceFromRouteKm <= mode.routeBufferKm);
 
-        const candidates = pickDetourCandidates(nearWalk, Math.ceil((CONFIG.MAX_DETOUR_CANDIDATES || 45) / walks.length));
+        const candidates = pickDetourCandidates(nearWalk, Math.ceil((CONFIG.MAX_DETOUR_CANDIDATES || 20) / walks.length));
         const options = await Promise.all(candidates.map(async (r) => {
             const withStop = await getRouteWithStop(walk.from, { lon: r.lon, lat: r.lat }, walk.to, CONFIG.MAPBOX_TOKEN, 'walking');
             if (!withStop) return null;

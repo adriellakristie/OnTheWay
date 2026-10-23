@@ -54,7 +54,19 @@ const OVERPASS_ENDPOINTS = [
     'https://overpass.private.coffee/api/interpreter',
     'https://maps.mail.ru/osm/tools/overpass/api/interpreter'
 ];
-const OVERPASS_TIMEOUT_MS = 12000;
+const OVERPASS_TIMEOUT_MS = 6000;
+// A server that refused or timed out is skipped for a while, so later
+// searches don't wait on it again (on some networks one just hangs).
+const OVERPASS_SKIP_FAILED_MS = 10 * 60 * 1000;
+const overpassFailedAt = new Map();      // endpoint -> time it last failed
+// A server still busy with an earlier request past the grace period is
+// treated as slow and skipped (it may hang until its timeout).
+const overpassBusySince = new Map();     // endpoint -> when its current request started
+// Answers per stretch of route, so a late answer still helps the next search
+const OVERPASS_CACHE_MS = 15 * 60 * 1000;
+const overpassCache = new Map();         // query -> { at, result }
+// How long a restaurant search waits for OpenStreetMap after Mapbox is done
+const OSM_GRACE_MS = 2000;
 const OVERPASS_MAX_LINE_POINTS = 60;
 
 /**
@@ -77,8 +89,14 @@ async function fetchOverpassAlongRoute(routeCoordinates, radius) {
         `nwr["amenity"~"^(restaurant|fast_food|cafe|bar|pub|food_court)$"]["name"](around:${radius},${latLonList});` +
         `out center tags;`;
 
+    const cached = overpassCache.get(query);
+    if (cached && Date.now() - cached.at < OVERPASS_CACHE_MS) return cached.result;
+
     for (const endpoint of OVERPASS_ENDPOINTS) {
         const host = new URL(endpoint).host;
+        if (Date.now() - (overpassFailedAt.get(endpoint) || 0) < OVERPASS_SKIP_FAILED_MS) continue;
+        if (overpassBusySince.has(endpoint) && Date.now() - overpassBusySince.get(endpoint) > OSM_GRACE_MS) continue;
+        overpassBusySince.set(endpoint, Date.now());
         try {
             const response = await fetch(endpoint, {
                 method: 'POST',
@@ -88,6 +106,7 @@ async function fetchOverpassAlongRoute(routeCoordinates, radius) {
             });
             if (!response.ok) {
                 console.warn(`⚠️ OpenStreetMap server ${host} returned ${response.status}, trying next`);
+                overpassFailedAt.set(endpoint, Date.now());
                 continue;
             }
 
@@ -107,9 +126,14 @@ async function fetchOverpassAlongRoute(routeCoordinates, radius) {
             }).filter(r => r.lat && r.lon);
 
             console.log(`✅ OpenStreetMap (${host}): ${restaurants.length} named places along the route`);
-            return { restaurants, status: `ok via ${host}` };
+            const result = { restaurants, status: `ok via ${host}` };
+            overpassCache.set(query, { at: Date.now(), result });
+            return result;
         } catch (error) {
             console.warn(`⚠️ OpenStreetMap server ${host} failed (${error.name}), trying next`);
+            overpassFailedAt.set(endpoint, Date.now());
+        } finally {
+            overpassBusySince.delete(endpoint);
         }
     }
 
@@ -232,10 +256,18 @@ async function fetchRestaurantsAlongRoute({ searchPoints, routeCoordinates, toke
     // Mapbox rate-limits bursts: firing ~40 category searches at once got
     // most of them a 429, so run a few at a time.
     const mapboxTasks = searchPoints.flatMap(p => categoryIds.map(c => () => fetchMapboxRestaurants(p.lat, p.lon, token, pointRadius, c)));
-    const [osm, mapboxPerTask, foursquarePerPoint] = await Promise.all([
-        fetchOverpassAlongRoute(routeCoordinates, routeRadius),
+    // OpenStreetMap is a bonus source and can be slow (or hang on some
+    // networks), so don't hold results for it: once Mapbox is done, give it
+    // OSM_GRACE_MS more. If it's later than that, carry on without it — it
+    // keeps loading in the background and is cached for the next search.
+    const osmPending = fetchOverpassAlongRoute(routeCoordinates, routeRadius);
+    const [mapboxPerTask, foursquarePerPoint] = await Promise.all([
         runWithConcurrency(mapboxTasks, MAPBOX_CONCURRENT_REQUESTS),
         Promise.all(searchPoints.map(p => fetchFoursquareRestaurants(p.lat, p.lon, pointRadius)))
+    ]);
+    const osm = await Promise.race([
+        osmPending,
+        new Promise(resolve => setTimeout(() => resolve({ restaurants: [], status: 'late (still loading for next time)' }), OSM_GRACE_MS))
     ]);
 
     const mapboxResults = mapboxPerTask.flat();
